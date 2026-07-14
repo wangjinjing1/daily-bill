@@ -35,10 +35,6 @@ type ExportRangeForm = {
   exportCycleDay?: number;
 };
 
-type LedgerRow = BillEntry & {
-  isSummary?: boolean;
-};
-
 type BillQueryFilters = {
   dates?: [Dayjs | null, Dayjs | null] | null;
   typeId?: number | null;
@@ -143,6 +139,7 @@ export function LedgerPage() {
   const [queryMaxAmount, setQueryMaxAmount] = useState<number | null>(null);
   const [exportSettingsOpen, setExportSettingsOpen] = useState(false);
   const [savingExportSettings, setSavingExportSettings] = useState(false);
+  const hasInitializedQueryRange = useRef(false);
   const hasSkippedInitialQueryRangeSync = useRef(false);
 
   const enabledTypes = useMemo(() => types.filter((item) => item.enabled), [types]);
@@ -190,8 +187,10 @@ export function LedgerPage() {
       return;
     }
 
-    const nextQueryDates = queryDates ?? getQueryRangeFromUser(user) ?? getDefaultRange();
-    if (!queryDates) {
+    const shouldInitializeQueryRange = !hasInitializedQueryRange.current;
+    const nextQueryDates = shouldInitializeQueryRange ? queryDates ?? getQueryRangeFromUser(user) ?? getDefaultRange() : queryDates;
+    if (shouldInitializeQueryRange) {
+      hasInitializedQueryRange.current = true;
       setQueryDates(nextQueryDates);
     }
     void loadBills(page, pageSize, { dates: nextQueryDates });
@@ -243,29 +242,13 @@ export function LedgerPage() {
     setExportSettingsOpen(true);
   };
 
-  const tableData = useMemo<LedgerRow[]>(
-    () => [
-      {
-        id: -1,
-        userId: 0,
-        billTypeId: 0,
-        occurredOn: "-",
-        amount: data.summaryAmount,
-        note: "查询条件内金额合计",
-        isSummary: true
-      },
-      ...data.items
-    ],
-    [data.items, data.summaryAmount]
-  );
-
-  const columns: ColumnsType<LedgerRow> = [
+  const columns: ColumnsType<BillEntry> = [
     { title: "日期", dataIndex: "occurredOn", key: "occurredOn", width: 120 },
     {
       title: "记账类型",
       key: "billType",
       width: 120,
-      render: (_, record) => <Tag color={record.isSummary ? "blue" : "green"}>{record.isSummary ? "汇总" : record.billType?.name ?? "-"}</Tag>
+      render: (_, record) => <Tag color="green">{record.billType?.name ?? "-"}</Tag>
     },
     {
       title: "金额(元)",
@@ -280,7 +263,7 @@ export function LedgerPage() {
       key: "actions",
       width: 160,
       fixed: isMobile ? undefined : "right",
-      render: (_, record) => record.isSummary ? null : (
+      render: (_, record) => (
         <Space size="small">
           <Button size="small" icon={<EditOutlined />} onClick={() => openEditModal(record)}>
             编辑
@@ -413,9 +396,7 @@ export function LedgerPage() {
               setQueryMinAmount(null);
               setQueryMaxAmount(null);
               setPage(1);
-              setTimeout(() => {
-                void loadBills(1, pageSize);
-              }, 0);
+              await loadBills(1, pageSize, { dates: null, typeId: null, minAmount: null, maxAmount: null });
             }}
           >
             重置
@@ -425,9 +406,15 @@ export function LedgerPage() {
         <Table
           rowKey="id"
           loading={loading}
-          dataSource={tableData}
+          dataSource={data.items}
           columns={columns}
           scroll={{ x: 780 }}
+          title={() => (
+            <div className="ledger-summary-row">
+              <Tag color="blue">汇总</Tag>
+              <Typography.Text strong>{Number(data.summaryAmount).toFixed(2)}</Typography.Text>
+            </div>
+          )}
           pagination={{
             current: data.page,
             pageSize: data.pageSize,
