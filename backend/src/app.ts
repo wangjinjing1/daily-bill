@@ -207,17 +207,19 @@ app.post(
   asyncHandler(async (req, res) => {
     const user = (req as express.Request & { user: RequestUser }).user;
     const name = String(req.body?.name ?? "").trim();
-    const sortOrder = Number(req.body?.sortOrder ?? 0);
     if (!name) {
       res.status(400).json({ message: "请输入记账类型名称" });
       return;
     }
 
-    const type = await BillType.create({
-      userId: user.id,
-      name,
-      sortOrder: Number.isNaN(sortOrder) ? 0 : sortOrder,
-      enabled: req.body?.enabled !== false
+    const type = await withFinanceLock(user.id, async transaction => {
+      const maxSortOrder = await BillType.max<number, BillType>("sortOrder", { where: { userId: user.id }, transaction });
+      return BillType.create({
+        userId: user.id,
+        name,
+        sortOrder: (maxSortOrder ?? 0) + 1,
+        enabled: req.body?.enabled !== false
+      }, { transaction });
     });
     res.status(201).json(type);
   })

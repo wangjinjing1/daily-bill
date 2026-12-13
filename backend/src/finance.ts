@@ -81,9 +81,13 @@ finance.get("/directory/:kind", route(async (req, res, userId) => {
 
 finance.post("/directory/:kind", route(async (req, res, userId) => {
   const kind = directoryKind(req.params.kind);
-  const data = directoryData(req.body);
-  const row = await withFinanceLock(userId, tx =>
-    Directory.create({ ...data, userId, kind, isDefault: false }, { transaction: tx }));
+  const name = label(req.body?.name, 50);
+  const enabled = req.body?.enabled !== false;
+  const row = await withFinanceLock(userId, async transaction => {
+    if (kind === "income-type") await ensureDefaults(userId, transaction);
+    const maxSortOrder = await Directory.max<number, InstanceType<typeof Directory>>("sortOrder", { where: { userId, kind }, transaction });
+    return Directory.create({ name, enabled, sortOrder: (maxSortOrder ?? 0) + 1, userId, kind, isDefault: false }, { transaction });
+  });
   res.status(201).json(row);
 }));
 

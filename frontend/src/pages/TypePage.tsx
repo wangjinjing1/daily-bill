@@ -99,7 +99,7 @@ export function TypePage({ endpoint = "/types", title = "记账类型" }: { endp
           onClick={() => {
             setEditing(null);
             form.resetFields();
-            form.setFieldsValue({ sortOrder: 0, enabled: true });
+            form.setFieldsValue({ enabled: true });
             setOpen(true);
           }}
         >
@@ -137,9 +137,9 @@ export function TypePage({ endpoint = "/types", title = "记账类型" }: { endp
           <Form.Item label="名称" name="name" rules={[{ required: true, message: "请输入名称" }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="排序" name="sortOrder">
-            <InputNumber style={{ width: "100%" }} />
-          </Form.Item>
+          {editing && <Form.Item label="排序" name="sortOrder">
+            <InputNumber precision={0} style={{ width: "100%" }} />
+          </Form.Item>}
           <Form.Item label="启用状态" name="enabled" valuePropName="checked">
             <Switch />
           </Form.Item>
