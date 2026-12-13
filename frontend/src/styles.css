@@ -171,6 +171,9 @@ body {
 .report-trend svg { display: block; }
 .report-trend line { stroke: #e5ebe8; }
 .report-trend text { fill: #52635d; font-size: 11px; }
+.report-point { cursor: pointer; }
+.report-point:hover .report-dot, .report-point:focus-visible .report-dot { stroke: #186f65; stroke-width: 4; }
+.report-amount.ant-btn { padding-inline: 0; height: auto; white-space: normal; overflow-wrap: anywhere; }
 .report-scope { margin: 12px 0; }
 .report-users { width: min(100%, 280px); }
 
