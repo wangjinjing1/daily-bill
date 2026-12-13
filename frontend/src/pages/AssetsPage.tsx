@@ -13,7 +13,7 @@ type Deposit = {
   estimatedInterest: string; closedOn?: string; actual?: string; due: boolean; status: keyof typeof statuses;
 };
 type Holding = { id: number; name: string; code: string; quantity: string; cost: string; price: string; pricedOn: string; value: string; profit: string };
-type Mode = "new" | "withdraw" | "settle" | "renew" | "holding";
+type Mode = "new" | "existing" | "withdraw" | "settle" | "renew" | "holding";
 type Fields = {
   name?: string; bankId?: number; principal?: number; start?: Dayjs; end?: Dayjs; rate?: number; actual?: number;
   includeInterest?: "all" | "principal"; closedOn?: Dayjs; code?: string; quantity?: number; cost?: number; price?: number; pricedOn?: Dayjs;
@@ -112,6 +112,7 @@ export function AssetsPage() {
       const body = { ...values, includeInterest: values.includeInterest === "all", start: formatDay(values.start), end: formatDay(values.end),
         closedOn: formatDay(values.closedOn), pricedOn: formatDay(values.pricedOn) };
       if (mode === "new") await api.post("/finance/deposits", body);
+      else if (mode === "existing") await api.post("/finance/deposits/existing", body);
       else if (mode === "holding") {
         const url = `/finance/holdings/${kind}`;
         if (holding) await api.put(`${url}/${holding.id}`, body);
@@ -125,15 +126,17 @@ export function AssetsPage() {
   }
 
   const required = [{ required: true }];
-  const title = mode === "new" ? "从活期转入储蓄" : mode === "renew" ? "到期转存" :
+  const title = mode === "existing" ? "补录已有存款" : mode === "new" ? "从活期转入储蓄" : mode === "renew" ? "到期转存" :
     mode === "withdraw" ? "提前支取" : mode === "settle" ? "到期结清" : holding ? "编辑持仓" : "新增持仓";
-  const showTerm = mode === "new" || mode === "renew";
+  const enteringDeposit = mode === "new" || mode === "existing";
+  const showTerm = enteringDeposit || mode === "renew";
 
   return <Card className="page-card finance-page">
     <div className="page-head">
       <Typography.Title level={3}>储蓄与理财</Typography.Title>
       <Space wrap>
         {kind === "deposit" && <Link to="/settings?tab=banks">银行管理</Link>}
+        {kind === "deposit" && <Button onClick={() => open("existing")}>补录已有存款</Button>}
         <Button type="primary" icon={<PlusOutlined />} onClick={() => open(kind === "deposit" ? "new" : "holding")}>
           {kind === "deposit" ? "转入储蓄" : "新增持仓"}
         </Button>
@@ -189,14 +192,17 @@ export function AssetsPage() {
     <Modal title={title} open={Boolean(mode)} onOk={form.submit} confirmLoading={saving}
       onCancel={() => { if (!saving) setMode(undefined); }}>
       <Form form={form} layout="vertical" onFinish={save}>
-        {mode === "new" && <>
-          <Typography.Paragraph>可用活期余额 {balance === undefined ? "—" : yuan(balance)}</Typography.Paragraph>
-          <Form.Item label="转入金额（元）" name="principal" rules={required}><InputNumber min={0.01} precision={2} /></Form.Item>
+        {enteringDeposit && <>
+          {mode === "new" ? <Typography.Paragraph>可用活期余额 {balance === undefined ? "—" : yuan(balance)}</Typography.Paragraph> :
+            <Typography.Paragraph type="secondary">登记已存入银行的定期存款，本次补录不扣减活期余额。</Typography.Paragraph>}
+          <Form.Item label={mode === "existing" ? "原本金（元）" : "转入金额（元）"} name="principal" rules={required}>
+            <InputNumber min={0.01} precision={2} />
+          </Form.Item>
           <Form.Item label="银行" name="bankId" rules={required}><Select placeholder="请选择银行"
             options={banks.filter(bank => bank.enabled).map(bank => ({ label: bank.name, value: bank.id }))} /></Form.Item>
           {!banks.some(bank => bank.enabled) && <Typography.Paragraph><Link to="/settings?tab=banks">添加银行</Link></Typography.Paragraph>}
           <Form.Item label="存款名称" name="name" rules={required}><Input maxLength={100} /></Form.Item>
-          {balance !== undefined && principal != null && <Typography.Paragraph>
+          {mode === "new" && balance !== undefined && principal != null && <Typography.Paragraph>
             {principal > Number(balance) ? <Typography.Text type="danger">活期余额不足</Typography.Text> :
               <>转入后余额 {yuan(Number(balance) - principal)}</>}
           </Typography.Paragraph>}

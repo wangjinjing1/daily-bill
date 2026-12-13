@@ -212,24 +212,33 @@ async function depositList(userId: number, query: Request["query"]) {
 }
 
 finance.get("/deposits", route(async (req, res, userId) => res.json(await depositList(userId, req.query))));
-finance.post("/deposits", route(async (req, res, userId) => {
-  const dates = term(req.body);
-  const principal = numberText(req.body?.principal, 2, true);
-  const name = label(req.body?.name, 100);
-  const bankId = Number(req.body?.bankId);
-  const row = await withFinanceLock(userId, async transaction => {
-    const bank = await Directory.findOne({ where: { id: bankId, userId, kind: "bank", enabled: true }, transaction });
-    if (!bank) throw new Error("银行不存在或已停用");
-    const rows = await cashRows(userId, transaction);
-    if (rows.reduce((sum, entry) => sum + entry.amount, 0) < cents(principal)) throw new Error("活期余额不足");
-    const deposit = await Deposit.create({ userId, bankId, name, principal, ...dates, status: "ACTIVE",
-      actual: null, closedOn: null, previousId: null }, { transaction });
-    await CashMovement.create({ userId, kind: "DEPOSIT", occurredOn: dates.start, amount: money(-cents(principal)),
-      note: `${bank.name} · ${name}`, depositId: deposit.id }, { transaction });
-    return deposit;
+function createDeposit(fromCash: boolean) {
+  return route(async (req, res, userId) => {
+    const dates = term(req.body);
+    const principal = numberText(req.body?.principal, 2, true);
+    const name = label(req.body?.name, 100);
+    const bankId = Number(req.body?.bankId);
+    const row = await withFinanceLock(userId, async transaction => {
+      const bank = await Directory.findOne({ where: { id: bankId, userId, kind: "bank", enabled: true }, transaction });
+      if (!bank) throw new Error("银行不存在或已停用");
+      if (fromCash) {
+        const rows = await cashRows(userId, transaction);
+        if (rows.reduce((sum, entry) => sum + entry.amount, 0) < cents(principal)) throw new Error("活期余额不足");
+      }
+      const deposit = await Deposit.create({ userId, bankId, name, principal, ...dates, status: "ACTIVE",
+        actual: null, closedOn: null, previousId: null }, { transaction });
+      if (fromCash) {
+        await CashMovement.create({ userId, kind: "DEPOSIT", occurredOn: dates.start, amount: money(-cents(principal)),
+          note: `${bank.name} · ${name}`, depositId: deposit.id }, { transaction });
+      }
+      return deposit;
+    });
+    res.status(201).json(row);
   });
-  res.status(201).json(row);
-}));
+}
+
+finance.post("/deposits", createDeposit(true));
+finance.post("/deposits/existing", createDeposit(false));
 
 finance.post("/deposits/:id/:action", route(async (req, res, userId) => {
   const action = req.params.action;
