@@ -1,5 +1,5 @@
 import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
-import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography, message } from "antd";
+import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Statistic, Table, Tabs, Tag, Typography, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -16,10 +16,20 @@ type Holding = { id: number; name: string; code: string; quantity: string; cost:
 type Mode = "new" | "existing" | "withdraw" | "settle" | "renew" | "holding";
 type Fields = {
   name?: string; bankId?: number; principal?: number; start?: Dayjs; end?: Dayjs; rate?: number; actual?: number;
+  withdrawalPrincipal?: number;
   includeInterest?: "all" | "principal"; closedOn?: Dayjs; code?: string; quantity?: number; cost?: number; price?: number; pricedOn?: Dayjs;
 };
 const kinds = { deposit: "定期存款", fund: "基金", stock: "股票" };
+const totalLabels = { deposit: "未结清存款本金总额", fund: "基金持仓总市值", stock: "股票持仓总市值" };
 const statuses = { ACTIVE: "在存", WITHDRAWN: "提前支取", SETTLED: "已结清", RENEWED: "已转存" };
+const termPresets = [
+  { label: "一个月", months: 1 },
+  { label: "三个月", months: 3 },
+  { label: "一年", months: 12 },
+  { label: "两年", months: 24 },
+  { label: "三年", months: 36 },
+  { label: "五年", months: 60 }
+];
 
 export function AssetsPage() {
   const [params, setParams] = useSearchParams();
@@ -31,6 +41,8 @@ export function AssetsPage() {
   const [banks, setBanks] = useState<DirectoryItem[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [assetTotal, setAssetTotal] = useState<string>();
+  const [assetRevision, setAssetRevision] = useState(0);
   const [balance, setBalance] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<Mode>();
@@ -38,6 +50,7 @@ export function AssetsPage() {
   const [holding, setHolding] = useState<Holding>();
   const [saving, setSaving] = useState(false);
   const actual = Form.useWatch("actual", form);
+  const withdrawalPrincipal = Form.useWatch("withdrawalPrincipal", form);
   const includeInterest = Form.useWatch("includeInterest", form);
   const start = Form.useWatch("start", form);
   const end = Form.useWatch("end", form);
@@ -59,6 +72,19 @@ export function AssetsPage() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [kind, query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.get<{ total: string }>(`/finance/asset-total/${kind}`, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setAssetTotal(data.total); })
+      .catch(error => {
+        if (!controller.signal.aborted) {
+          setAssetTotal(undefined);
+          message.error(financeError(error));
+        }
+      });
+    return () => controller.abort();
+  }, [kind, assetRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,7 +121,10 @@ export function AssetsPage() {
         price: Number(position.price), pricedOn: dayjs(position.pricedOn) } : { pricedOn: dayjs() });
     } else if (next === "new") form.setFieldsValue({ start: dayjs() });
     else if (next === "renew") form.setFieldsValue({ start: dayjs(), includeInterest: "all" });
-    else form.setFieldsValue({ closedOn: row?.due && next === "withdraw" ? dayjs(row.end).subtract(1, "day") : dayjs() });
+    else form.setFieldsValue({
+      closedOn: row?.due && next === "withdraw" ? dayjs(row.end).subtract(1, "day") : dayjs(),
+      withdrawalPrincipal: next === "withdraw" && row ? Number(row.principal) : undefined
+    });
     setMode(next);
   }
 
@@ -117,9 +146,14 @@ export function AssetsPage() {
         const url = `/finance/holdings/${kind}`;
         if (holding) await api.put(`${url}/${holding.id}`, body);
         else await api.post(url, body);
-      } else if (deposit) await api.post(`/finance/deposits/${deposit.id}/${mode}`, body);
+      } else if (deposit) {
+        await api.post(`/finance/deposits/${deposit.id}/${mode}`, {
+          ...body, expectedPrincipal: mode === "withdraw" ? deposit.principal : undefined
+        });
+      }
       setMode(undefined);
       setQuery({ ...query });
+      setAssetRevision(revision => revision + 1);
       message.success("已保存");
     } catch (error) { message.error(financeError(error)); }
     finally { setSaving(false); }
@@ -145,10 +179,13 @@ export function AssetsPage() {
     <Tabs activeKey={kind} items={Object.entries(kinds).map(([key, label]) => ({ key, label }))}
       onChange={key => {
         setKind(key as Kind);
+        setAssetTotal(undefined);
         setDeposits([]);
         setHoldings([]);
         setQuery({ ...dateParams(range), bankId: key === "deposit" ? bankId : undefined });
       }} />
+    <Statistic className="finance-asset-total" title={totalLabels[kind]}
+      value={assetTotal === undefined ? "—" : yuan(assetTotal)} />
     <div className="finance-filters">
       <FinanceDates value={range} onChange={setRange} />
       {kind === "deposit" && <Select aria-label="银行" placeholder="全部银行" allowClear value={bankId} onChange={setBankId}
@@ -207,9 +244,24 @@ export function AssetsPage() {
               <>转入后余额 {yuan(Number(balance) - principal)}</>}
           </Typography.Paragraph>}
         </>}
-        {deposit && mode !== "holding" && mode !== "new" && <Typography.Paragraph>{deposit.bank} · {deposit.name} · 原本金 {yuan(deposit.principal)}</Typography.Paragraph>}
+        {deposit && mode !== "holding" && mode !== "new" &&
+          <Typography.Paragraph>{deposit.bank} · {deposit.name} · 剩余本金 {yuan(deposit.principal)}</Typography.Paragraph>}
+        {mode === "withdraw" && deposit &&
+          <Form.Item label="支取本金（元）" name="withdrawalPrincipal" rules={[
+            { required: true, type: "number", min: 0.01, max: Number(deposit.principal),
+              message: "支取本金须大于零且不能超过剩余本金" }
+          ]}>
+            <InputNumber min={0.01} precision={2} style={{ width: "100%" }} />
+          </Form.Item>}
         {(mode === "renew" || mode === "withdraw" || mode === "settle") &&
-          <Form.Item label="实收利息（元）" name="actual" rules={required}><InputNumber min={0} precision={2} /></Form.Item>}
+          <Form.Item label={mode === "withdraw" ? "本次支取实收利息（元）" : "实收利息（元）"} name="actual" rules={required}>
+            <InputNumber min={0} precision={2} />
+          </Form.Item>}
+        {mode === "withdraw" && deposit && withdrawalPrincipal != null &&
+          withdrawalPrincipal > 0 && withdrawalPrincipal <= Number(deposit.principal) && <>
+            {actual != null && <Typography.Paragraph>本次到账本息 {yuan(withdrawalPrincipal + actual)}</Typography.Paragraph>}
+            <Typography.Paragraph>支取后剩余本金 {yuan(Number(deposit.principal) - withdrawalPrincipal)}</Typography.Paragraph>
+          </>}
         {mode === "renew" && <>
           <Form.Item label="转存方式" name="includeInterest"><Select options={[
             { value: "all", label: "本金＋利息" }, { value: "principal", label: "仅本金" }
@@ -220,7 +272,26 @@ export function AssetsPage() {
           <Form.Item label="到账日期" name="closedOn" rules={required}><DatePicker placeholder="请选择日期" /></Form.Item>}
         {showTerm && <>
           <Form.Item label="起息日" name="start" rules={required}><DatePicker placeholder="请选择起息日" /></Form.Item>
-          <Form.Item label="到期日" name="end" rules={required}><DatePicker placeholder="请选择到期日" /></Form.Item>
+          <Form.Item label="快捷期限">
+            <Space wrap>
+              {termPresets.map(({ label, months }) => (
+                <Button key={months} disabled={!start?.isValid()} onClick={() => {
+                  const startDate = form.getFieldValue("start");
+                  if (startDate?.isValid()) form.setFieldValue("end", startDate.add(months, "month"));
+                }}>{label}</Button>
+              ))}
+            </Space>
+          </Form.Item>
+          <Form.Item label="到期日" name="end" dependencies={["start"]} rules={[
+            ...required,
+            ({ getFieldValue }) => ({
+              validator(_, value: Dayjs | null) {
+                const startDate = getFieldValue("start") as Dayjs | null;
+                return value && startDate && !value.isAfter(startDate, "day")
+                  ? Promise.reject(new Error("到期日须晚于起息日")) : Promise.resolve();
+              }
+            })
+          ]}><DatePicker placeholder="请选择到期日" /></Form.Item>
           <Form.Item label="年利率（%）" name="rate" rules={required}><InputNumber min={0} max={100} precision={4} /></Form.Item>
           <Typography.Paragraph>预计到期利息 {estimated === undefined ? "待试算" : yuan(estimated)}</Typography.Paragraph>
           {estimated !== undefined && <Typography.Paragraph>预计本息 {yuan(Number(principal) + estimated)}</Typography.Paragraph>}

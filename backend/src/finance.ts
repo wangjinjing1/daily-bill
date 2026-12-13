@@ -248,6 +248,10 @@ finance.post("/deposits/:id/:action", route(async (req, res, userId) => {
   const action = req.params.action;
   if (action !== "withdraw" && action !== "settle" && action !== "renew") throw new Error("存款操作不正确");
   const actual = numberText(req.body?.actual);
+  const withdrawal = action === "withdraw" && req.body?.withdrawalPrincipal != null
+    ? cents(numberText(req.body.withdrawalPrincipal, 2, true)) : undefined;
+  const expectedPrincipal = action === "withdraw" && req.body?.expectedPrincipal != null
+    ? cents(numberText(req.body.expectedPrincipal, 2, true)) : undefined;
   const dates = action === "renew" ? term(req.body) : undefined;
   const closedOn = dates?.start ?? postedDate(req.body?.closedOn);
   await withFinanceLock(userId, async transaction => {
@@ -257,9 +261,24 @@ finance.post("/deposits/:id/:action", route(async (req, res, userId) => {
       throw new Error("结清日期与存款期限不符");
     }
     const principal = cents(row.principal);
+    if (expectedPrincipal !== undefined && expectedPrincipal !== principal) {
+      throw new Error("剩余本金已变化，请刷新后重新支取");
+    }
+    if (withdrawal !== undefined && withdrawal > principal) throw new Error("支取本金不能超过剩余本金");
     const actualCents = cents(actual);
     const bank = await Directory.findOne({ where: { id: row.bankId, userId, kind: "bank" }, transaction });
     const note = [bank?.name, row.name].filter(Boolean).join(" · ");
+    if (withdrawal !== undefined && withdrawal < principal) {
+      const withdrawn = await Deposit.create({
+        userId, bankId: row.bankId, name: row.name, principal: money(withdrawal),
+        start: row.start, end: row.end, rate: row.rate, status: "WITHDRAWN",
+        actual, closedOn, previousId: row.id
+      }, { transaction });
+      await row.update({ principal: money(principal - withdrawal) }, { transaction });
+      await CashMovement.create({ userId, kind: "PAYOUT", occurredOn: closedOn,
+        amount: money(withdrawal + actualCents), note: `部分支取 · ${note}`, depositId: withdrawn.id }, { transaction });
+      return;
+    }
     let payout = principal + actualCents;
     if (dates) {
       const includeInterest = req.body?.includeInterest === true;
@@ -290,6 +309,16 @@ async function holdings(userId: number, kind: "fund" | "stock", query: Request["
 
 finance.get("/holdings/:kind", route(async (req, res, userId) =>
   res.json(await holdings(userId, investmentKind(req.params.kind), req.query))));
+
+finance.get("/asset-total/:kind", route(async (req, res, userId) => {
+  if (req.params.kind === "deposit") {
+    const principal = await Deposit.sum("principal", { where: { userId, status: "ACTIVE" } });
+    return res.json({ total: money(cents(String(principal ?? 0))) });
+  }
+  const rows = await holdings(userId, investmentKind(req.params.kind), {});
+  return res.json({ total: money(rows.reduce((sum, row) => sum + cents(row.value), 0)) });
+}));
+
 finance.post("/holdings/:kind", route(async (req, res, userId) => {
   const kind = investmentKind(req.params.kind);
   const data = holdingData(req.body, kind);
