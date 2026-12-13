@@ -315,7 +315,7 @@ export function LedgerPage() {
       <Card className="page-card">
         <div className="page-head">
           <div>
-            <Typography.Title level={3}>账单流水</Typography.Title>
+            <Typography.Title level={3}>支出</Typography.Title>
             <Typography.Text type="secondary">支持按日期和记账类型查询，导出范围可按用户单独设置默认值。</Typography.Text>
           </div>
           <div className="ledger-actions">

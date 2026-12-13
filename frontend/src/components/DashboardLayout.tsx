@@ -2,9 +2,10 @@ import {
   LockOutlined,
   LogoutOutlined,
   MenuOutlined,
-  TagsOutlined,
+  SettingOutlined,
+  WalletOutlined,
   UnorderedListOutlined,
-  UserOutlined
+  RiseOutlined
 } from "@ant-design/icons";
 import { Avatar, Button, Drawer, Form, Grid, Input, Layout, Menu, Modal, Space, Typography, message } from "antd";
 import { PropsWithChildren, useMemo, useState } from "react";
@@ -38,17 +39,13 @@ export function DashboardLayout({ children }: PropsWithChildren) {
   const isMobile = !screens.md;
 
   const items = useMemo(() => {
-    const menuItems = [
-      { key: "/ledger", icon: <UnorderedListOutlined />, label: "账单流水" },
-      { key: "/types", icon: <TagsOutlined />, label: "记账类型" }
+    return [
+      { key: "/ledger", icon: <UnorderedListOutlined />, label: "支出" },
+      { key: "/income", icon: <WalletOutlined />, label: "收入" },
+      { key: "/assets", icon: <RiseOutlined />, label: "储蓄与理财" },
+      { key: "/settings", icon: <SettingOutlined />, label: "系统设置" }
     ];
-
-    if (user?.role === "SUPER_ADMIN") {
-      menuItems.push({ key: "/users", icon: <UserOutlined />, label: "系统管理" });
-    }
-
-    return menuItems;
-  }, [user?.role]);
+  }, []);
 
   const handleNavigate = (key: string) => {
     navigate(key);

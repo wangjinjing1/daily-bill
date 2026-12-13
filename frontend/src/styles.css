@@ -139,6 +139,46 @@ body {
   width: 140px;
 }
 
+.finance-page {
+  width: 100%;
+  min-width: 0;
+}
+
+.finance-filters, .finance-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.finance-filters {
+  margin-bottom: 16px;
+}
+
+.finance-filters .ant-form-item {
+  margin: 0;
+}
+
+.finance-filters .ant-select {
+  min-width: 140px;
+}
+
+.finance-page .ant-table-wrapper {
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .finance-filters, .finance-dates {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .finance-filters .ant-select, .finance-filters .ant-input-number {
+    width: 100%;
+  }
+}
+
 .ledger-summary-row {
   display: flex;
   align-items: center;

@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>每日记账 · 账单与理财</title>
+<style>
+  :root { --ink:#183831; --muted:#506960; --line:#dce6e0; --paper:#fff; --green:#196953; --wash:#eaf4ee; --amber:#805221; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); background:linear-gradient(140deg,#edf5ef,#fafbf8 65%); font:15px/1.5 "PingFang SC","Microsoft YaHei",sans-serif; min-height:100vh; }
+  button,input,select { font:inherit; color:inherit; }
+  button { cursor:pointer; padding:8px 13px; border:1px solid var(--line); border-radius:6px; background:var(--paper); }
+  button:hover { border-color:var(--green); }
+  .primary, [aria-pressed="true"] { background:var(--green); color:white; border-color:var(--green); }
+  header { background:#153c33; color:white; padding:14px max(16px, calc((100% - 1080px)/2)); display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  header small { color:#c6e3d5; }
+  header button { color:var(--ink); flex-shrink:0; }
+  .password-short { display:none; }
+  main { max-width:1120px; margin:auto; padding:32px 20px; }
+  h1,h2,p { margin:0; }
+  h1 { font-size:30px; }
+  h2 { font-size:18px; }
+  .bar,.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .bar { justify-content:space-between; margin:18px 0; }
+  .metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--line); background:var(--wash); }
+  .metric { padding:16px; }
+  .metric + .metric { border-inline-start:1px solid var(--line); }
+  .metric strong { display:block; margin-top:4px; font-size:23px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .muted, small { color:var(--muted); }
+  .section { margin-top:28px; }
+  article { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:14px; align-items:center; padding:14px 12px; border-bottom:1px solid var(--line); }
+  article strong { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  article p { overflow-wrap:anywhere; }
+  .badge { display:inline-block; margin-inline-start:8px; background:var(--wash); padding:2px 6px; border-radius:4px; font-size:12px; }
+  .due { color:var(--amber); background:#fbefdb; }
+  dialog { width:min(490px,calc(100% - 24px)); padding:22px; border:1px solid var(--line); border-radius:8px; color:var(--ink); }
+  dialog::backdrop { background:#153c3377; }
+  .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:14px 0; }
+  label { display:grid; gap:4px; min-width:0; }
+  input,select { width:100%; min-width:0; border:1px solid var(--line); padding:7px; border-radius:5px; background:white; }
+  output { display:block; padding:10px; background:var(--wash); white-space:pre-line; }
+  .footer { justify-content:flex-end; margin-top:15px; }
+  #notice { min-height:1.5em; margin-top:12px; }
+  .main-nav { margin-bottom:22px; }
+  .filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:10px; align-items:end; margin:16px 0; }
+  .ledger-total { padding:12px; background:var(--wash); }
+  .balance { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:16px; background:var(--wash); }
+  .balance strong { display:block; font-size:26px; font-variant-numeric:tabular-nums; }
+  .balance-value { text-align:right; }
+  .settings-nav { margin:16px 0; }
+  .ledger-heading { align-items:center; }
+  .export-actions { justify-content:flex-end; }
+  .export-dates { display:flex; gap:8px; align-items:center; }
+  .export-dates input { width:auto; }
+  .date-control { position:relative; display:block; min-width:0; }
+  .date-control input { width:100%; min-inline-size:135px; }
+  .date-hint {
+    position:absolute; inset-block:2px; inset-inline:8px 35px;
+    display:flex; align-items:center; background:var(--paper); color:var(--muted);
+    pointer-events:none; white-space:nowrap;
+  }
+  .date-control.is-empty input { color:transparent; }
+  #asset-exports { justify-content:flex-start; align-items:end; }
+  #asset-export-scope { margin:8px 0 16px; }
+  .stacked-fields { grid-template-columns:1fr; }
+  .ledger-entry strong { display:block; }
+  .pager { justify-content:flex-end; margin-top:12px; }
+  button:disabled { opacity:.5; cursor:default; }
+  [hidden] { display:none !important; }
+  @media(max-width:767px) {
+    .password-full { display:none; }
+    .password-short { display:inline; }
+    .export-actions, .export-dates { display:grid; width:100%; }
+    .export-dates input { width:100%; }
+  }
+  @media(max-width:620px) {
+    main { padding:20px 12px; } article { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
+    article .actions { grid-column:1/-1; } .metric { padding:9px; } .metric strong { font-size:17px; }
+    .filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .main-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    button,input,select { min-height:44px; }
+    input,select { font-size:16px; }
+  }
+  @media(max-width:390px) { .fields { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div><strong>每日记账</strong><br><small>交互原型 · 2026-12-13</small></div>
+  <button type="button" id="change-password" aria-label="修改密码"><span class="password-full">修改密码</span><span class="password-short">密码</span></button>
+</header>
+<main>
+  <nav class="actions main-nav" aria-label="主导航" id="main-nav">
+    <button type="button" data-view="ledger" aria-pressed="true" aria-controls="ledger-view">支出</button>
+    <button type="button" data-view="income" aria-pressed="false" aria-controls="income-view">收入</button>
+    <button type="button" data-view="assets" aria-pressed="false" aria-controls="assets-view">储蓄与理财</button>
+    <button type="button" data-view="settings" aria-pressed="false" aria-controls="settings-view">系统设置</button>
+  </nav>
+  <section id="ledger-view" aria-labelledby="ledger-title">
+    <div class="bar ledger-heading">
+      <h1 id="ledger-title">支出</h1>
+      <form class="actions export-actions" id="exports" aria-label="导出账单">
+        <div class="export-dates">
+          <input type="date" name="from" aria-label="导出开始日期" required>
+          <input type="date" name="to" aria-label="导出结束日期" required>
+        </div>
+        <button type="button" id="export-settings">导出默认范围</button>
+        <button type="submit" value="transactions">导出流水</button>
+        <button type="submit" value="summary">导出汇总</button>
+        <button type="button" class="primary" id="add-bill">＋ 新增支出</button>
+      </form>
+    </div>
+    <form class="filters" id="bill-filters">
+      <label>开始日期<input type="date" name="from"></label>
+      <label>结束日期<input type="date" name="to"></label>
+      <label>记账类型<select name="category" id="bill-category"></select></label>
+      <label>最小金额<input type="number" name="min" min="0" step="0.01"></label>
+      <label>最大金额<input type="number" name="max" min="0" step="0.01"></label>
+      <div class="actions">
+        <button type="submit">查询</button>
+        <button type="reset">重置</button>
+      </div>
+    </form>
+    <p class="ledger-total" aria-live="polite">汇总：<strong id="bill-total"></strong></p>
+    <div id="bill-list"></div>
+    <div class="actions pager" id="bill-pager"></div>
+  </section>
+  <section id="income-view" aria-labelledby="income-title" hidden>
+    <div class="bar">
+      <h1 id="income-title">收入</h1>
+      <button type="button" class="primary" id="add-income">＋ 新增收入</button>
+    </div>
+    <div class="balance">
+      <div aria-live="polite"><span>活期余额</span><strong id="income-total"></strong></div>
+      <button type="button" class="primary" id="transfer">转入储蓄</button>
+    </div>
+    <h2 class="section">活期流水</h2>
+    <form class="filters" id="income-filters" aria-label="筛选和导出活期流水">
+      <label>开始日期<input type="date" name="from"></label>
+      <label>结束日期<input type="date" name="to"></label>
+      <label>流水范围<select name="scope" id="income-filter-scope"></select></label>
+      <label>最小金额<input type="number" name="min" min="0" step="0.01"></label>
+      <label>最大金额<input type="number" name="max" min="0" step="0.01"></label>
+      <div class="actions">
+        <button type="submit" class="primary" value="search">查询</button>
+        <button type="reset">重置</button>
+        <button type="submit" value="export">导出流水</button>
+      </div>
+    </form>
+    <p role="status" id="income-filter-status"></p>
+    <div id="income-list"></div>
+  </section>
+  <section id="assets-view" aria-labelledby="assets-title" hidden>
+  <h1 id="assets-title">储蓄与理财</h1>
+  <div class="bar">
+    <nav class="actions" aria-label="资产类别" id="tabs"></nav>
+    <button type="button" class="primary" id="add"></button>
+  </div>
+  <form class="actions export-actions" id="asset-exports" aria-label="查询和导出储蓄与理财">
+    <div class="export-dates">
+      <label>开始日期<input type="date" name="from"></label>
+      <label>结束日期<input type="date" name="to"></label>
+    </div>
+    <label id="asset-bank-filter">银行<select name="bank" id="asset-export-bank"></select></label>
+    <button type="submit" class="primary" value="search">查询</button>
+    <button type="submit" value="export" id="export-assets"></button>
+  </form>
+  <p class="muted" id="asset-export-scope"></p>
+  <p role="status" id="asset-export-status"></p>
+  <section class="metrics" id="metrics" aria-label="资产概况"></section>
+  <div id="records"></div>
+  </section>
+  <section id="settings-view" hidden>
+    <div class="bar"><h1>系统设置</h1></div>
+    <nav class="actions settings-nav" aria-label="设置分类" id="settings-nav">
+      <button type="button" aria-controls="general-view" aria-pressed="true">通用设置</button>
+      <button type="button" aria-controls="types-view" aria-pressed="false">记账类型</button>
+      <button type="button" aria-controls="income-types-view" aria-pressed="false">收入类型</button>
+      <button type="button" aria-controls="banks-view" aria-pressed="false">银行管理</button>
+    </nav>
+  <section id="types-view" hidden>
+    <div class="bar"><h1>记账类型</h1><button type="button" class="primary" id="add-type">＋ 新增类型</button></div>
+    <div id="type-list"></div>
+  </section>
+  <section id="income-types-view" hidden>
+    <div class="bar"><h1>收入类型</h1><button type="button" class="primary" id="add-income-type">＋ 新增收入类型</button></div>
+    <div id="income-type-list"></div>
+  </section>
+  <section id="banks-view" hidden>
+    <div class="bar"><h1>银行管理</h1><button type="button" class="primary" id="add-bank">＋ 新增银行</button></div>
+    <div id="bank-list"></div>
+  </section>
+  <section id="general-view">
+    <div class="bar"><h2>用户管理（管理员演示）</h2><button type="button" id="add-user">＋ 新增用户</button></div>
+    <div id="user-list"></div>
+  </section>
+  </section>
+  <p id="notice" role="status"></p>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="form">
+    <h2 id="editor-title"></h2>
+    <div class="fields" id="fields"></div>
+    <output id="estimate" aria-live="polite"></output>
+    <div class="actions footer">
+      <button type="button" id="reset-export" hidden>恢复默认</button>
+      <button type="button" id="cancel">取消</button>
+      <button type="submit" class="primary" id="save">保存</button>
+    </div>
+  </form>
+</dialog>
+<script>
+  const today = '2026-12-13';
+  let assetFilters = {from:today,to:today,bank:''};
+  let incomeFilters = {};
+  const names = { deposit:'定期存款', fund:'基金', stock:'股票' };
+  const records = [
+    { kind:'deposit', bank:'工商银行', name:'一年期', principal:30000, start:'2026-12-01', end:'2027-12-01', rate:1.7 },
+    { kind:'deposit', bank:'建设银行', name:'六个月', principal:20000, start:'2026-06-10', end:'2026-12-10', rate:1.6 },
+    { kind:'fund', name:'沪深300指数基金（示例）', code:'示例基金', quantity:8000, cost:10000, price:1.35, pricedOn:'2026-12-11' },
+    { kind:'stock', name:'示例股票', code:'示例股票', quantity:200, cost:8100, price:42.5, pricedOn:'2026-12-11' }
+  ];
+  const byId = id => document.getElementById(id);
+  function refreshDateControls(root=document) {
+    for (const input of root.querySelectorAll('input[type="date"]')) {
+      let control = input.parentElement;
+      if (!control.classList.contains('date-control')) {
+        control = document.createElement('span');
+        control.className = 'date-control';
+        input.before(control);
+        control.append(input);
+        const hint = document.createElement('span');
+        hint.className = 'date-hint';
+        hint.setAttribute('aria-hidden','true');
+        hint.textContent = '请选择日期';
+        control.append(hint);
+      }
+      const empty = !input.value;
+      control.classList.toggle('is-empty',empty);
+      control.lastElementChild.hidden = !empty;
+    }
+  }
+  document.addEventListener('input', event => {
+    if (event.target.type==='date') refreshDateControls(event.target.parentElement);
+  });
+  document.addEventListener('change', event => {
+    if (event.target.type==='date') refreshDateControls(event.target.parentElement);
+  });
+  document.addEventListener('reset', event => {
+    queueMicrotask(() => refreshDateControls(event.target));
+  });
+  const money = value => new Intl.NumberFormat('zh-CN', { style:'currency', currency:'CNY' }).format(value);
+  const cents = value => Math.round(value * 100) / 100;
+  const days = (start,end) => (Date.parse(end)-Date.parse(start))/86400000;
+  const interest = ({principal,start,end,rate}) => cents(principal * rate / 100 * days(start,end) / 365);
+  const marketValue = record => cents(record.quantity * record.price);
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+  let kind = 'deposit';
+  let current;
+  let mode;
+  const categories = ['餐饮','交通','日用','居住'].map((name,sort) => ({name,sort,enabled:true}));
+  const salaryType = {name:'工资收入',sort:0,enabled:true};
+  const incomeTypes = [salaryType,{name:'奖金收入',sort:1,enabled:true},{name:'其他收入',sort:2,enabled:true}];
+  const incomes = [{date:'2026-12-10',category:salaryType.name,amount:8500,note:'本月工资'}];
+  const transfers = [
+    {date:'2026-06-01',label:'期初活期余额',amount:55000},
+    ...records.filter(record => record.kind==='deposit').map(record => ({
+      date:record.start,label:'转入储蓄',record,amount:-record.principal
+    }))
+  ];
+  let cashSequence = 0;
+  const banks = ['工商银行','建设银行','招商银行'].map((name,sort) => ({name,sort,enabled:true}));
+  const users = [{name:'家庭账户',role:'普通用户',enabled:true}];
+  let cycleDay = 5;
+  let settingsMode;
+  const bills = [
+    { date:today, category:'餐饮', amount:36.5, note:'午餐' },
+    { date:'2026-12-12', category:'交通', amount:8, note:'地铁' },
+    { date:'2026-12-11', category:'日用', amount:68.9, note:'食品和日用品' },
+    { date:'2026-12-10', category:'餐饮', amount:52, note:'晚餐' },
+    { date:'2026-12-09', category:'居住', amount:120, note:'电费' },
+    { date:'2026-12-08', category:'餐饮', amount:18, note:'早餐' },
+    { date:'2026-12-07', category:'交通', amount:12, note:'公交充值' },
+    { date:'2026-12-06', category:'餐饮', amount:31, note:'午餐' }
+  ];
+  const ordered = items => [...items].sort((a,b) => a.sort-b.sort);
+  const option = (name,selected) => '<option'+(name===selected?' selected':'')+'>'+escape(name)+'</option>';
+  const options = (items,selected,includeDisabled=false) => ordered(items)
+    .filter(item => includeDisabled || item.enabled || item.name===selected)
+    .map(item => option(item.name,selected)).join('');
+  let billPageSize = 3;
+  let billPage = 1;
+  let billFilters = {};
+
+  function renderBills() {
+    const {from,to,category,min,max} = billFilters;
+    const filtered = bills.filter(bill => (!from || bill.date>=from) && (!to || bill.date<=to) &&
+      (!category || bill.category===category) && (!min || bill.amount>=Number(min)) &&
+      (!max || bill.amount<=Number(max))).sort((a,b) => b.date.localeCompare(a.date));
+    const pages = Math.max(1,Math.ceil(filtered.length/billPageSize));
+    billPage = Math.min(billPage,pages);
+    byId('bill-total').textContent = money(filtered.reduce((sum,bill) => sum+bill.amount,0));
+    const offset = (billPage-1)*billPageSize;
+    byId('bill-list').innerHTML = filtered.slice(offset,offset+billPageSize).map(bill =>
+      '<article class="ledger-entry"><div><strong>'+escape(bill.category)+'</strong><p class="muted">'+bill.date+
+      (bill.note?' · '+escape(bill.note):'')+'</p></div><strong>'+money(bill.amount)+'</strong><div class="actions">'+
+      action('编辑','edit-bill',bills.indexOf(bill))+action('删除','delete-bill',bills.indexOf(bill))+'</div></article>'
+    ).join('') || '<p class="section muted">没有符合条件的账单</p>';
+    byId('bill-pager').innerHTML = '<label>每页<select aria-label="每页条数">'+[3,5,10].map(size => option(String(size),String(billPageSize))).join('')+'</select></label>'+
+      '<button type="button" data-step="-1"'+(billPage===1?' disabled':'')+
+      '>上一页</button><span>'+billPage+' / '+pages+' 页</span><button type="button" data-step="1"'+
+      (billPage===pages?' disabled':'')+'>下一页</button>';
+  }
+
+  function cashEntries() {
+    return [
+      ...incomes.map(entry => ({...entry,label:'收入 · '+entry.category,isIncome:true})),
+      ...bills.map(entry => ({...entry,label:'支出 · '+entry.category,amount:-entry.amount})),
+      ...transfers
+    ].sort((a,b) => a.date.localeCompare(b.date) || (a.sequence??0)-(b.sequence??0));
+  }
+  const cashBalance = () => cashEntries().reduce((balance,entry) => cents(balance+entry.amount),0);
+  function postTransfer(date,label,record,amount) {
+    transfers.push({date,label,record,amount,sequence:++cashSequence});
+  }
+  function filteredCashEntries({from,to,scope,min,max}) {
+    let balance = 0;
+    return cashEntries().map(entry => {
+      balance = cents(balance+entry.amount);
+      const note = entry.record?[entry.record.bank,entry.record.name].join(' · '):entry.note;
+      return {...entry,balance,note};
+    }).filter(entry => {
+      const amount = Math.abs(entry.amount);
+      return (!from || entry.date>=from) && (!to || entry.date<=to) &&
+        (!scope || (entry.isIncome && (scope==='income' || scope==='type:'+entry.category))) &&
+        (!min || amount>=Number(min)) && (!max || amount<=Number(max));
+    }).reverse();
+  }
+  function renderIncome() {
+    byId('income-list').innerHTML = filteredCashEntries(incomeFilters).map(entry => {
+      return '<article class="ledger-entry"><div><strong>'+escape(entry.label)+'</strong><p class="muted">'+entry.date+
+        (entry.note?' · '+escape(entry.note):'')+'</p></div><div class="balance-value"><strong>'+
+        (entry.amount>0?'+':'')+money(entry.amount)+'</strong><small>余额 '+money(entry.balance)+'</small></div></article>';
+    }).join('') || '<p class="section muted">没有符合条件的流水</p>';
+    byId('income-total').textContent = money(cashBalance());
+  }
+  function refreshIncomeTypes(selected=byId('income-filter-scope').value) {
+    const select = byId('income-filter-scope');
+    select.innerHTML = '<option value="">全部流水</option><option value="income">全部收入</option>'+
+      ordered(incomeTypes).map(({name}) => '<option value="type:'+escape(name)+'">'+escape(name)+'</option>').join('');
+    select.value = selected==='income' || incomeTypes.some(({name}) => selected==='type:'+name)?selected:'';
+  }
+  refreshIncomeTypes();
+  byId('income-filters').addEventListener('submit', event => {
+    event.preventDefault();
+    const filters = Object.fromEntries(new FormData(event.currentTarget));
+    const {from,to,scope,min,max} = filters;
+    const status = byId('income-filter-status');
+    if (from && to && from>to) {
+      status.textContent = '结束日期须在开始日期当天或之后';
+      return;
+    }
+    if (min && max && Number(min)>Number(max)) {
+      status.textContent = '最大金额须大于或等于最小金额';
+      return;
+    }
+    incomeFilters = filters;
+    renderIncome();
+    const entries = filteredCashEntries(filters);
+    status.textContent = '查询到 '+entries.length+' 条流水';
+    if (event.submitter?.value!=='export') return;
+    if (!entries.length) {
+      status.textContent = '没有符合导出条件的流水';
+      return;
+    }
+    downloadCsv([['日期','类别','备注','变动金额（元）','变动后余额（元）'],
+      ...entries.map(entry => [entry.date,entry.label,entry.note,entry.amount,entry.balance])],
+      (scope?'收入流水':'活期流水')+'-'+(from||'不限起日')+'-'+(to||'不限止日'));
+    status.textContent = '已导出 '+entries.length+' 条流水';
+  });
+  byId('income-filters').addEventListener('reset', () => {
+    incomeFilters = {};
+    byId('income-filter-status').textContent = '';
+    renderIncome();
+  });
+
+  const action = (label, operation, index) => '<button type="button" data-action="'+operation+'" data-index="'+index+'">'+label+'</button>';
+  function matchingAssets({from,to,bank}) {
+    return records.filter(record => {
+      if (record.kind!==kind) return false;
+      if (record.kind==='deposit') {
+        return (!bank || record.bank===bank) && (!to || record.start<=to) &&
+          (!from || (record.closedOn||today)>=from);
+      }
+      return (!from || record.pricedOn>=from) && (!to || record.pricedOn<=to);
+    });
+  }
+  function render() {
+    const bank = byId('asset-export-bank');
+    bank.innerHTML = '<option value="">全部银行</option>'+options(banks,bank.value,true);
+    byId('asset-bank-filter').hidden = kind!=='deposit';
+    byId('export-assets').textContent = '导出'+names[kind];
+    byId('asset-export-scope').textContent = kind==='deposit'?'按在存期间筛选，包含历史存款':'按最新估值日期筛选';
+    byId('asset-export-status').textContent = '';
+    byId('tabs').innerHTML = Object.entries(names).map(([key,label]) =>
+      '<button type="button" aria-pressed="'+(kind===key)+'" data-kind="'+key+'">'+label+'</button>').join('');
+    byId('add').textContent = '＋ 新增' + (kind==='deposit'?'存款':names[kind]+'持仓');
+    const selected = matchingAssets(assetFilters);
+    const active = selected.filter(record => !record.closed);
+    const sum = read => active.reduce((total,record) => total+read(record),0);
+    const metrics = kind==='deposit' ? [
+      ['未结清本金',money(sum(record => record.principal))],
+      ['预计到期利息',money(sum(interest))],
+      ['已到期待处理',active.filter(record => record.end<=today).length+' 笔']
+    ] : [
+      ['持仓市值',money(sum(marketValue))],
+      ['持仓成本',money(sum(record => record.cost))],
+      ['浮动盈亏',money(sum(record => marketValue(record)-record.cost))]
+    ];
+    byId('metrics').innerHTML = metrics.map(([label,value]) => '<div class="metric"><span class="muted">'+label+'</span><strong>'+value+'</strong></div>').join('');
+    const rows = list => list.map(record => {
+      const index = records.indexOf(record);
+      const due = record.end<=today;
+      const status = record.closed || (due?'已到期待处理':'存入中');
+      const deposit = kind==='deposit';
+      const details = deposit
+        ? record.start+' → '+record.end+' · 年利率 '+record.rate+'%'
+        : escape(record.code)+' · '+record.quantity+(kind==='fund'?' 份':' 股')+' · 估值日期 '+record.pricedOn;
+      const amount = deposit ? record.principal : marketValue(record);
+      const secondary = deposit
+        ? (record.closed?'实收利息 '+money(record.actual)+' · '+record.closedOn:'预计到期利息 '+money(interest(record)))
+        : '浮动盈亏 '+money(amount-record.cost);
+      const buttons = deposit
+        ? record.closed?'':due?action('结清','settle',index)+action('转存','renew',index):action('提前支取','withdraw',index)
+        : action('编辑持仓','edit',index)+action('更新价格','price',index);
+      return '<article><div><strong>'+escape(deposit?record.bank+' · '+record.name:record.name)+'</strong>'+
+        (deposit?'<span class="badge '+(due&&!record.closed?'due':'')+'">'+status+'</span>':'')+
+        '<p class="muted">'+details+'</p></div><div><strong>'+money(amount)+'</strong><p class="muted">'+secondary+
+        '</p></div><div class="actions">'+buttons+'</div></article>';
+    }).join('');
+    const history = selected.filter(record => record.closed);
+    byId('records').innerHTML = '<section class="section"><h2>'+(kind==='deposit'?'存款记录':'持仓明细')+'</h2>'+
+      (rows(active)||'<p class="muted">暂无记录</p>')+'</section>'+
+      (history.length?'<section class="section"><h2>历史存款</h2>'+rows(history)+'</section>':'');
+  }
+
+  function field(label, name, value='', type='text', attributes='') {
+    return '<label>'+label+'<input required name="'+name+'" type="'+type+'" value="'+escape(value)+'" '+attributes+'></label>';
+  }
+  function term(start, end, rate) {
+    return field('起息日','start',start,'date')+field('到期日','end',end,'date')+
+      field('年利率 (%)','rate',rate,'number','min="0" step="0.0001"');
+  }
+  function openForm(operation, record) {
+    mode = operation;
+    current = record;
+    byId('estimate').hidden = false;
+    const titles = { add:'新增'+names[kind], withdraw:'提前支取', settle:'到期结清', renew:'到期转存', edit:'编辑持仓', price:'更新估值' };
+    byId('editor-title').textContent = titles[mode]+(record?' · '+[record.bank,record.name].filter(Boolean).join(' · '):'');
+    byId('save').textContent = ({withdraw:'确认支取',settle:'确认结清',renew:'确认转存'})[mode]||'保存';
+    let fields;
+    if (mode==='renew') {
+      fields = field('上期实收利息 (元)','actual','','number','min="0" step="0.01"')+
+        '<label>转存方式<select name="roll"><option value="all">本金＋实收利息</option><option value="principal">仅本金</option></select></label>'+
+        term(today,'','');
+    } else if (mode==='withdraw' || mode==='settle') {
+      const limits = mode==='withdraw'?'min="'+record.start+'" max="'+today+'"':'min="'+record.end+'" max="'+today+'"';
+      fields = field('到账日期','closedOn',today,'date',limits)+field('实收利息 (元)','actual','','number','min="0" step="0.01"');
+    } else if (kind==='deposit') {
+      byId('editor-title').textContent = '从活期转入储蓄';
+      fields = field('转入金额 (元)','principal','','number','min="0.01" step="0.01"')+
+        '<label>银行<select required name="bank"><option value="">请选择银行</option>'+options(banks)+'</select></label>'+
+        field('存款名称','name')+term(today,'','');
+    } else {
+      fields = mode==='price'?'':field('名称','name',record?.name)+field('代码','code',record?.code)+
+        field(kind==='fund'?'持有份额':'持有股数','quantity',record?.quantity,'number',kind==='fund'?'min="0.0001" step="0.0001"':'min="1" step="1"')+
+        field('持仓成本 (元)','cost',record?.cost,'number','min="0" step="0.01"');
+      fields += field(kind==='fund'?'单位净值 (元)':'最新股价 (元)','price',record?.price,'number','min="0" step="0.0001"')+
+        field('估值日期','pricedOn',record?.pricedOn||today,'date','max="'+today+'"');
+    }
+    byId('fields').innerHTML = fields;
+    refreshDateControls(byId('fields'));
+    preview();
+    byId('editor').showModal();
+  }
+  function readForm() {
+    const values = Object.fromEntries(new FormData(byId('form')));
+    for (const key of ['principal','rate','actual','quantity','cost','price']) {
+      if (key in values) values[key] = values[key]===''?NaN:Number(values[key]);
+    }
+    return values;
+  }
+  function preview() {
+    if (mode==='bill' || mode==='income' || mode==='settings') return;
+    const input = readForm();
+    let previewText = '';
+    const form = byId('form');
+    if (form.elements.end) {
+      const duration = days(input.start,input.end);
+      const isTransfer = mode==='add' && kind==='deposit';
+      form.elements.start.setCustomValidity(mode==='renew' && (input.start<current.end || input.start>today)
+        ?'新起息日须介于原到期日与演示日期之间':isTransfer && input.start>today?'起息日不能晚于演示日期':'');
+      form.elements.end.setCustomValidity(duration<=0?'到期日须晚于起息日':'');
+      if (isTransfer) {
+        const balance = cashBalance();
+        form.elements.principal.setCustomValidity(input.principal>balance?'转入金额不能超过当前活期余额':'');
+        previewText = '当前活期余额 '+money(balance)+'\n';
+        if (input.principal>0) previewText += '转入后余额 '+(input.principal<=balance?money(balance-input.principal):'余额不足')+'\n';
+      }
+      if (mode==='renew') {
+        input.principal = cents(current.principal + (input.roll==='all'?input.actual:0));
+        previewText = '原本金 '+money(current.principal)+'\n新本金 '+(Number.isFinite(input.principal)?money(input.principal):'待确认')+'\n';
+      }
+      const valid = duration>0 && input.principal>0 && input.rate>=0;
+      previewText += '预计到期利息 '+(valid?money(interest(input)):'待试算')+
+        (valid?' · 预计本息 '+money(input.principal+interest(input)):'');
+    } else if (form.elements.actual) {
+      previewText = '到账本息 '+(Number.isFinite(input.actual)?money(current.principal+input.actual):'待确认');
+    } else {
+      const quantity = input.quantity ?? current?.quantity;
+      const cost = input.cost ?? current?.cost;
+      if (quantity>0 && input.price>=0 && cost>=0) {
+        const value = marketValue({...input,quantity});
+        previewText = '持仓市值 '+money(value)+' · 浮动盈亏 '+money(value-cost);
+      } else previewText = '持仓市值待计算';
+    }
+    byId('estimate').textContent = previewText;
+  }
+  byId('tabs').addEventListener('click', event => {
+    const next = event.target.dataset.kind;
+    if (next) {
+      kind = next;
+      byId('notice').textContent = '';
+      render();
+      byId('tabs').querySelector('[aria-pressed="true"]').focus();
+    }
+  });
+  byId('add').onclick = () => openForm('add');
+  byId('transfer').onclick = () => {
+    kind = 'deposit';
+    render();
+    openForm('add');
+  };
+  byId('settings-nav').addEventListener('click', event => {
+    const selected = event.target.closest('button');
+    if (!selected) return;
+    for (const button of byId('settings-nav').querySelectorAll('button')) {
+      const active = button===selected;
+      button.setAttribute('aria-pressed',active);
+      byId(button.getAttribute('aria-controls')).hidden = !active;
+    }
+    byId('notice').textContent = '';
+  });
+  byId('main-nav').addEventListener('click', event => {
+    const view = event.target.dataset.view;
+    if (!view) return;
+    for (const button of byId('main-nav').querySelectorAll('button')) {
+      const active = button.dataset.view===view;
+      button.setAttribute('aria-pressed',active);
+      byId(button.getAttribute('aria-controls')).hidden = !active;
+    }
+    byId('notice').textContent = '';
+  });
+  function refreshCategories(selected=byId('bill-category').value) {
+    byId('bill-category').innerHTML = '<option value="">全部类型</option>'+options(categories,selected,true);
+  }
+  refreshCategories();
+  byId('bill-filters').addEventListener('submit', event => {
+    event.preventDefault();
+    const filters = Object.fromEntries(new FormData(event.currentTarget));
+    if (filters.from && filters.to && filters.from>filters.to) {
+      byId('notice').textContent = '结束日期须在开始日期当天或之后';
+      return;
+    }
+    if (filters.min && filters.max && Number(filters.min)>Number(filters.max)) {
+      byId('notice').textContent = '最大金额须大于或等于最小金额';
+      return;
+    }
+    byId('notice').textContent = '';
+    billFilters = filters;
+    billPage = 1;
+    renderBills();
+  });
+  byId('bill-filters').addEventListener('reset', event => {
+    event.preventDefault();
+    for (const input of event.currentTarget.elements) if (input.name) input.value = '';
+    billFilters = {};
+    billPage = 1;
+    byId('notice').textContent = '';
+    renderBills();
+  });
+  byId('bill-pager').addEventListener('click', event => {
+    const step = Number(event.target.dataset.step);
+    if (!step) return;
+    billPage += step;
+    renderBills();
+    const buttons = byId('bill-pager');
+    (buttons.querySelector('[data-step="'+step+'"]:enabled') || buttons.querySelector('button:enabled'))?.focus();
+  });
+  byId('bill-pager').addEventListener('change', event => {
+    billPageSize = Number(event.target.value);
+    billPage = 1;
+    renderBills();
+    byId('bill-pager').querySelector('select').focus();
+  });
+  function openBill(record) {
+    mode = 'bill';
+    current = record;
+    byId('editor-title').textContent = record?'编辑支出':'新增支出';
+    byId('save').textContent = '保存';
+    byId('fields').innerHTML = field('日期','date',record?.date||today,'date','max="'+today+'"')+
+      '<label>记账类型<select required name="category"><option value="">请选择类型</option>'+options(categories,record?.category)+'</select></label>'+
+      field('金额 (元)','amount',record?.amount,'number','min="0.01" step="0.01"')+
+      '<label>备注<input name="note" maxlength="100" value="'+escape(record?.note)+'"></label>';
+    byId('estimate').hidden = true;
+    refreshDateControls(byId('fields'));
+    byId('editor').showModal();
+  }
+  byId('add-bill').onclick = () => openBill();
+  byId('add-income').onclick = () => {
+    mode = 'income';
+    byId('editor-title').textContent = '新增收入';
+    byId('save').textContent = '保存';
+    byId('fields').innerHTML = field('日期','date',today,'date','max="'+today+'"')+
+      '<label>收入类型<select required name="category"><option value="">请选择收入类型</option>'+
+      options(incomeTypes,incomeTypes.includes(salaryType)&&salaryType.enabled?salaryType.name:undefined)+'</select></label>'+
+      field('金额 (元)','amount','','number','min="0.01" step="0.01"')+
+      '<label>备注<input name="note" maxlength="100"></label>';
+    byId('estimate').hidden = true;
+    refreshDateControls(byId('fields'));
+    byId('editor').showModal();
+  };
+  byId('bill-list').addEventListener('click', event => {
+    const {action,index} = event.target.dataset;
+    if (action==='edit-bill') openBill(bills[index]);
+    if (action==='delete-bill' && confirm('确认删除这条账单？')) {
+      bills.splice(Number(index),1);
+      renderBills();
+      renderIncome();
+      byId('notice').textContent = '已删除账单';
+    }
+  });
+  const directories = {
+    type:{items:categories,label:'记账类型',reference: item => bills.some(bill => bill.category===item.name)},
+    'income-type':{items:incomeTypes,label:'收入类型',reference: item => incomes.some(income => income.category===item.name)},
+    bank:{items:banks,label:'银行',reference: item => records.some(record => record.bank===item.name)},
+    user:{items:users,label:'用户',reference: () => false}
+  };
+  function renderDirectories() {
+    for (const [key,{items}] of Object.entries(directories)) {
+      byId(key+'-list').innerHTML = ordered(items).map(item => {
+        const index = items.indexOf(item);
+        return '<article><div><strong>'+escape(item.name)+'</strong><p class="muted">'+
+          (key==='user'?escape(item.role):'排序 '+item.sort)+'</p></div><span>'+
+          (item.enabled?'已启用':'已停用')+'</span><div class="actions">'+
+          action('编辑','edit',index)+action(item.enabled?'停用':'启用','toggle',index)+
+          action('删除','delete',index)+'</div></article>';
+      }).join('') || '<p class="muted">暂无记录</p>';
+    }
+  }
+  function openSettings(key, record) {
+    mode = 'settings';
+    settingsMode = key;
+    current = record;
+    const directory = directories[key];
+    let title;
+    let fields;
+    if (directory) {
+      title = (record?'编辑':'新增')+directory.label;
+      fields = field(key==='user'?'用户名':'名称','name',record?.name);
+      if (key==='user') {
+        fields += '<label>角色<select name="role">'+['普通用户','超级管理员'].map(role => option(role,record?.role)).join('')+'</select></label>';
+        if (!record) fields += field('演示密码','initialPassword','','password','minlength="6"');
+      } else fields += field('排序','sort',record?.sort??directory.items.length,'number','step="1"');
+      fields += '<label>状态<select name="enabled">'+['启用','停用'].map(status => option(status,record?.enabled===false?'停用':'启用')).join('')+'</select></label>';
+    } else if (key==='cycle') {
+      title = '设置默认导出范围';
+      fields = field('每月结算日','cycle',cycleDay??'','number','min="1" max="31" step="1" placeholder="请输入 1 到 31"')+
+        '<p class="muted">例如设置 10，若今天是 5 月 4 日则默认导出 4 月 11 日到 5 月 4 日；若今天是 5 月 20 日则默认导出 4 月 11 日到 5 月 10 日。</p>';
+    } else {
+      title = '修改密码';
+      fields = field('原密码','oldPassword','','password','placeholder="请输入原密码" autocomplete="current-password"')+
+        field('新密码','newPassword','','password','minlength="6" placeholder="请输入新密码" autocomplete="new-password"')+
+        field('确认新密码','confirmation','','password','placeholder="请再次输入新密码" autocomplete="new-password"');
+    }
+    byId('editor-title').textContent = title;
+    byId('save').textContent = directory?'保存':'确定';
+    byId('fields').classList.toggle('stacked-fields',!directory);
+    byId('reset-export').hidden = key!=='cycle';
+    byId('fields').innerHTML = fields;
+    byId('estimate').hidden = true;
+    byId('editor').showModal();
+  }
+  function saveSettings(value) {
+    const directory = directories[settingsMode];
+    let message = '已保存演示设置';
+    if (directory) {
+      const name = value.name.trim();
+      if (!name || directory.items.some(item => item!==current && item.name===name)) {
+        byId('estimate').hidden = false;
+        byId('estimate').textContent = '请输入未重复的名称';
+        return;
+      }
+      const saved = {name,enabled:value.enabled==='启用'};
+      if (settingsMode==='user') saved.role = value.role;
+      else saved.sort = Number(value.sort);
+      if (current) {
+        const previous = current.name;
+        const selectedType = byId('bill-category').value;
+        Object.assign(current,saved);
+        if (settingsMode==='type') {
+          for (const bill of bills) if (bill.category===previous) bill.category = name;
+          if (billFilters.category===previous) billFilters.category = name;
+          refreshCategories(selectedType===previous?name:selectedType);
+        }
+        if (settingsMode==='bank') {
+          for (const record of records) if (record.bank===previous) record.bank = name;
+        }
+        if (settingsMode==='income-type') {
+          for (const income of incomes) if (income.category===previous) income.category = name;
+          if (incomeFilters.scope==='type:'+previous) incomeFilters.scope = 'type:'+name;
+          const selected = byId('income-filter-scope').value;
+          refreshIncomeTypes(selected==='type:'+previous?'type:'+name:selected);
+        }
+      } else directory.items.push(saved);
+      refreshCategories();
+      if (settingsMode==='income-type') refreshIncomeTypes();
+      renderDirectories();
+      renderBills();
+      renderIncome();
+      render();
+    } else if (settingsMode==='cycle') {
+      cycleDay = value.cycle===''?null:Number(value.cycle);
+      refreshExportDates(false);
+    } else if (value.newPassword!==value.confirmation) {
+      byId('estimate').hidden = false;
+      byId('estimate').textContent = '两次输入的新密码不一致';
+      return;
+    } else message = '密码表单验证通过（演示）';
+    byId('editor').close();
+    byId('notice').textContent = message;
+  }
+  for (const [key,{items,label,reference}] of Object.entries(directories)) {
+    byId('add-'+key).onclick = () => openSettings(key);
+    byId(key+'-list').addEventListener('click', event => {
+      const {action,index} = event.target.dataset;
+      if (!action) return;
+      const item = items[index];
+      if (action==='edit') return openSettings(key,item);
+      if (action==='delete') {
+        if (reference(item)) {
+          byId('notice').textContent = '该'+label+'已有记录引用，可以停用';
+          return;
+        }
+        if (!confirm('确认删除'+item.name+'？')) return;
+        items.splice(Number(index),1);
+        if (key==='type') {
+          if (billFilters.category===item.name) {
+            delete billFilters.category;
+            billPage = 1;
+            renderBills();
+          }
+          refreshCategories();
+        }
+        if (key==='income-type') {
+          if (incomeFilters.scope==='type:'+item.name) delete incomeFilters.scope;
+          refreshIncomeTypes();
+          renderIncome();
+        }
+      } else item.enabled = !item.enabled;
+      renderDirectories();
+      if (key==='bank') render();
+      byId('notice').textContent = action==='delete'?'已删除'+label:'已更新启用状态';
+    });
+  }
+  byId('export-settings').onclick = () => openSettings('cycle');
+  byId('change-password').onclick = () => openSettings('password');
+  byId('reset-export').onclick = () => {
+    cycleDay = null;
+    refreshExportDates(false);
+    byId('editor').close();
+    byId('notice').textContent = '已恢复默认导出范围';
+  };
+  byId('editor').addEventListener('close', () => {
+    byId('fields').classList.remove('stacked-fields');
+    byId('reset-export').hidden = true;
+  });
+  const dateInDecember = day => '2026-12-'+String(day).padStart(2,'0');
+  function refreshExportDates(initialize) {
+    const exports = byId('exports').elements;
+    exports.from.value = cycleDay===null?'2026-11-01':cycleDay>=30?'2026-12-01':
+      '2026-11-'+String(cycleDay+1).padStart(2,'0');
+    exports.to.value = cycleDay===null?'2026-11-30':dateInDecember(Math.min(cycleDay,13));
+    if (initialize) {
+      billFilters = cycleDay===null?{from:'2026-11-01',to:'2026-11-30'}:cycleDay<13
+        ? {from:dateInDecember(cycleDay+1),to:'2027-01-'+String(cycleDay).padStart(2,'0')}
+        : {from:exports.from.value,to:dateInDecember(cycleDay)};
+      const fields = byId('bill-filters').elements;
+      for (const key of ['from','to']) fields[key].value = fields[key].defaultValue = billFilters[key];
+    }
+    refreshDateControls(byId('exports'));
+  }
+  byId('exports').addEventListener('submit', event => {
+    event.preventDefault();
+    const {from,to} = Object.fromEntries(new FormData(event.currentTarget));
+    if (from>to) {
+      byId('notice').textContent = '导出结束日期须在开始日期当天或之后';
+      return;
+    }
+    const selected = bills.filter(bill => bill.date>=from && bill.date<=to).sort((a,b) => a.date.localeCompare(b.date));
+    const summary = event.submitter.value==='summary';
+    const totals = new Map();
+    for (const bill of selected) totals.set(bill.category,(totals.get(bill.category)||0)+bill.amount);
+    const rows = summary
+      ? [['记账类型','金额'],...[...totals].map(([category,amount]) => [category,amount.toFixed(2)])]
+      : [['日期','记账类型','金额','备注'],...selected.map(bill => [bill.date,bill.category,bill.amount.toFixed(2),bill.note])];
+    downloadCsv(rows,(summary?'账单汇总':'账单流水')+'-'+from+'-'+to);
+  });
+  function downloadCsv(rows,name) {
+    const csv = rows.map(row => row.map(value => {
+      const cell = typeof value==='number'?String(value):String(value??'').replace(/^[=+\-@\t\r\n]/, prefix => "'"+prefix);
+      return '"'+cell.replaceAll('"','""')+'"';
+    }).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name+'.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  }
+  byId('asset-exports').addEventListener('submit', event => {
+    event.preventDefault();
+    const {from,to,bank} = Object.fromEntries(new FormData(event.currentTarget));
+    const status = byId('asset-export-status');
+    if (from && to && from>to) {
+      status.textContent = '结束日期须在开始日期当天或之后';
+      return;
+    }
+    assetFilters = {from,to,bank};
+    render();
+    const selected = matchingAssets(assetFilters);
+    if (event.submitter?.value!=='export') {
+      status.textContent = '查询到 '+selected.length+' 条记录';
+      return;
+    }
+    const deposit = kind==='deposit';
+    if (!selected.length) {
+      status.textContent = '没有符合导出条件的记录';
+      return;
+    }
+    const rows = deposit
+      ? [['银行','存款名称','本金（元）','起息日','到期日','年利率（%）','预计到期利息（元）','实收利息（元）','状态','结清日期'],
+        ...selected.map(record => [record.bank,record.name,record.principal,record.start,record.end,record.rate,
+          interest(record),record.actual,record.closed||(record.end<=today?'已到期待处理':'存入中'),record.closedOn])]
+      : [['名称','代码',kind==='fund'?'份额':'股数','持仓成本（元）',kind==='fund'?'单位净值（元）':'股价（元）','估值日期','市值（元）','浮动盈亏（元）'],
+        ...selected.map(record => [record.name,record.code,record.quantity,record.cost,record.price,record.pricedOn,
+          marketValue(record),cents(marketValue(record)-record.cost)])];
+    downloadCsv(rows,names[kind]+'-'+(from||'不限起日')+'-'+(to||'不限止日'));
+    status.textContent = '已导出 '+selected.length+' 条记录';
+  });
+  byId('records').addEventListener('click', event => {
+    const {action,index} = event.target.dataset;
+    if (action) openForm(action,records[index]);
+  });
+  byId('cancel').onclick = () => byId('editor').close();
+  byId('form').addEventListener('input',preview);
+  byId('form').addEventListener('submit', event => {
+    event.preventDefault();
+    const value = readForm();
+    if (mode==='income') {
+      incomes.unshift({...value,amount:Number(value.amount),sequence:++cashSequence});
+      byId('editor').close();
+      renderIncome();
+      byId('notice').textContent = '已保存收入';
+      return;
+    }
+    if (mode==='bill') {
+      const bill = {...value,amount:Number(value.amount)};
+      if (current) Object.assign(current,bill);
+      else bills.unshift({...bill,sequence:++cashSequence});
+      byId('editor').close();
+      billPage = 1;
+      renderBills();
+      renderIncome();
+      byId('notice').textContent = '已保存账单';
+      return;
+    }
+    if (mode==='settings') {
+      saveSettings(value);
+      return;
+    }
+    if (mode==='add') {
+      const record = {kind,...value};
+      if (kind==='deposit') {
+        if (record.principal>cashBalance()) {
+          preview();
+          return;
+        }
+        postTransfer(record.start,'转入储蓄',record,-record.principal);
+      }
+      records.push(record);
+    }
+    if (mode==='edit' || mode==='price') Object.assign(current,value);
+    if (mode==='withdraw' || mode==='settle') {
+      Object.assign(current,value,{closed:mode==='withdraw'?'已提前支取':'已结清'});
+      postTransfer(value.closedOn,current.closed,current,cents(current.principal+value.actual));
+    }
+    if (mode==='renew') {
+      const {actual,roll,start,end,rate} = value;
+      const principal = cents(current.principal+(roll==='all'?actual:0));
+      records.push({kind,name:current.name,bank:current.bank,principal,start,end,rate});
+      Object.assign(current,{actual,closed:'已转存',closedOn:start});
+      if (roll==='principal' && actual>0) postTransfer(start,'转存利息到账',current,actual);
+    }
+    byId('editor').close();
+    render();
+    renderIncome();
+    byId('notice').textContent = ({withdraw:'已登记提前支取',settle:'已结清',renew:'已转存，上一期已存入历史记录'})[mode]||'已保存演示记录';
+    (byId('assets-view').hidden?byId('transfer'):byId('add')).focus();
+  });
+  byId('asset-exports').elements.from.value = today;
+  byId('asset-exports').elements.to.value = today;
+  refreshExportDates(true);
+  refreshDateControls();
+  renderDirectories();
+  renderBills();
+  renderIncome();
+  render();
+</script>
+</body>
+</html>

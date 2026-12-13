@@ -1,0 +1,235 @@
+import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
+import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography, message } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { api } from "../api";
+import { FinanceDates } from "../components/FinanceDates";
+import { dateParams, exportFinance, financeError, formatDay, todayRange, yuan, type DateRange, type DirectoryItem } from "../finance";
+
+type Kind = "deposit" | "fund" | "stock";
+type Deposit = {
+  id: number; bank?: string; name: string; principal: string; start: string; end: string; rate: string;
+  estimatedInterest: string; closedOn?: string; actual?: string; due: boolean; status: keyof typeof statuses;
+};
+type Holding = { id: number; name: string; code: string; quantity: string; cost: string; price: string; pricedOn: string; value: string; profit: string };
+type Mode = "new" | "withdraw" | "settle" | "renew" | "holding";
+type Fields = {
+  name?: string; bankId?: number; principal?: number; start?: Dayjs; end?: Dayjs; rate?: number; actual?: number;
+  includeInterest?: "all" | "principal"; closedOn?: Dayjs; code?: string; quantity?: number; cost?: number; price?: number; pricedOn?: Dayjs;
+};
+const kinds = { deposit: "定期存款", fund: "基金", stock: "股票" };
+const statuses = { ACTIVE: "在存", WITHDRAWN: "提前支取", SETTLED: "已结清", RENEWED: "已转存" };
+
+export function AssetsPage() {
+  const [params, setParams] = useSearchParams();
+  const [form] = Form.useForm<Fields>();
+  const [kind, setKind] = useState<Kind>("deposit");
+  const [range, setRange] = useState<DateRange>(todayRange);
+  const [bankId, setBankId] = useState<number>();
+  const [query, setQuery] = useState(() => ({ ...dateParams(todayRange()), bankId: undefined as number | undefined }));
+  const [banks, setBanks] = useState<DirectoryItem[]>([]);
+  const [deposits, setDeposits] = useState<Deposit[]>([]);
+  const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [balance, setBalance] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [mode, setMode] = useState<Mode>();
+  const [deposit, setDeposit] = useState<Deposit>();
+  const [holding, setHolding] = useState<Holding>();
+  const [saving, setSaving] = useState(false);
+  const actual = Form.useWatch("actual", form);
+  const includeInterest = Form.useWatch("includeInterest", form);
+  const start = Form.useWatch("start", form);
+  const end = Form.useWatch("end", form);
+  const rate = Form.useWatch("rate", form);
+  const inputPrincipal = Form.useWatch("principal", form);
+  const principal = mode === "renew" && deposit
+    ? Number(deposit.principal) + (includeInterest === "all" ? Number(actual ?? 0) : 0) : inputPrincipal;
+  const term = start && end ? end.startOf("day").diff(start.startOf("day"), "day") : 0;
+  const estimated = principal && rate != null && term > 0 ? Math.round(principal * rate * term / 365) / 100 : undefined;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const config = { params: query, signal: controller.signal };
+    setLoading(true);
+    const request = kind === "deposit"
+      ? api.get<Deposit[]>("/finance/deposits", config).then(({ data }) => { if (!controller.signal.aborted) setDeposits(data); })
+      : api.get<Holding[]>(`/finance/holdings/${kind}`, config).then(({ data }) => { if (!controller.signal.aborted) setHoldings(data); });
+    void request.catch(error => { if (!controller.signal.aborted) message.error(financeError(error)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [kind, query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.get<DirectoryItem[]>("/finance/directory/bank", { signal: controller.signal })
+      .then(({ data }) => setBanks(data))
+      .catch(error => { if (!controller.signal.aborted) message.error(financeError(error)); });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (params.get("transfer") !== "1") return;
+    form.resetFields();
+    form.setFieldsValue({ start: dayjs() });
+    setMode("new");
+    setParams({}, { replace: true });
+  }, [params, form, setParams]);
+
+  useEffect(() => {
+    if (mode !== "new") return;
+    const controller = new AbortController();
+    setBalance(undefined);
+    void api.get<{ balance: string }>("/finance/cash", { signal: controller.signal })
+      .then(({ data }) => setBalance(data.balance))
+      .catch(error => { if (!controller.signal.aborted) message.error(financeError(error)); });
+    return () => controller.abort();
+  }, [mode]);
+
+  function open(next: Mode, row?: Deposit, position?: Holding) {
+    setDeposit(row);
+    setHolding(position);
+    form.resetFields();
+    if (next === "holding") {
+      form.setFieldsValue(position ? { ...position, quantity: Number(position.quantity), cost: Number(position.cost),
+        price: Number(position.price), pricedOn: dayjs(position.pricedOn) } : { pricedOn: dayjs() });
+    } else if (next === "new") form.setFieldsValue({ start: dayjs() });
+    else if (next === "renew") form.setFieldsValue({ start: dayjs(), includeInterest: "all" });
+    else form.setFieldsValue({ closedOn: row?.due && next === "withdraw" ? dayjs(row.end).subtract(1, "day") : dayjs() });
+    setMode(next);
+  }
+
+  function selectedFilters() {
+    const dates = dateParams(range);
+    if (dates.start && dates.end && dates.start > dates.end) throw new Error("结束日期不能早于开始日期");
+    return { ...dates, bankId: kind === "deposit" ? bankId : undefined };
+  }
+
+  async function save(values: Fields) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const body = { ...values, includeInterest: values.includeInterest === "all", start: formatDay(values.start), end: formatDay(values.end),
+        closedOn: formatDay(values.closedOn), pricedOn: formatDay(values.pricedOn) };
+      if (mode === "new") await api.post("/finance/deposits", body);
+      else if (mode === "holding") {
+        const url = `/finance/holdings/${kind}`;
+        if (holding) await api.put(`${url}/${holding.id}`, body);
+        else await api.post(url, body);
+      } else if (deposit) await api.post(`/finance/deposits/${deposit.id}/${mode}`, body);
+      setMode(undefined);
+      setQuery({ ...query });
+      message.success("已保存");
+    } catch (error) { message.error(financeError(error)); }
+    finally { setSaving(false); }
+  }
+
+  const required = [{ required: true }];
+  const title = mode === "new" ? "从活期转入储蓄" : mode === "renew" ? "到期转存" :
+    mode === "withdraw" ? "提前支取" : mode === "settle" ? "到期结清" : holding ? "编辑持仓" : "新增持仓";
+  const showTerm = mode === "new" || mode === "renew";
+
+  return <Card className="page-card finance-page">
+    <div className="page-head">
+      <Typography.Title level={3}>储蓄与理财</Typography.Title>
+      <Space wrap>
+        {kind === "deposit" && <Link to="/settings?tab=banks">银行管理</Link>}
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => open(kind === "deposit" ? "new" : "holding")}>
+          {kind === "deposit" ? "转入储蓄" : "新增持仓"}
+        </Button>
+      </Space>
+    </div>
+    <Tabs activeKey={kind} items={Object.entries(kinds).map(([key, label]) => ({ key, label }))}
+      onChange={key => {
+        setKind(key as Kind);
+        setDeposits([]);
+        setHoldings([]);
+        setQuery({ ...dateParams(range), bankId: key === "deposit" ? bankId : undefined });
+      }} />
+    <div className="finance-filters">
+      <FinanceDates value={range} onChange={setRange} />
+      {kind === "deposit" && <Select aria-label="银行" placeholder="全部银行" allowClear value={bankId} onChange={setBankId}
+        options={banks.map(bank => ({ value: bank.id, label: bank.name }))} />}
+      <Space wrap>
+        <Button type="primary" onClick={() => {
+          try { setQuery(selectedFilters()); } catch (error) { message.error(financeError(error)); }
+        }}>查询</Button>
+        <Button icon={<DownloadOutlined />} onClick={async () => {
+          try {
+            const filters = selectedFilters();
+            setQuery(filters);
+            await exportFinance(kind, kinds[kind], filters);
+          } catch (error) { message.error(financeError(error)); }
+        }}>导出{kinds[kind]}</Button>
+      </Space>
+    </div>
+    <Typography.Paragraph type="secondary">{kind === "deposit" ? "按在存期间查询，包含历史存款" : "按最新估值日期查询"}</Typography.Paragraph>
+    {kind === "deposit" ? <Table<Deposit> rowKey="id" loading={loading} dataSource={deposits} scroll={{ x: 950 }}
+      columns={[
+        { title: "银行 / 存款", render: (_, row) => <>{row.bank}<br />{row.name}</> },
+        { title: "本金", dataIndex: "principal", render: yuan },
+        { title: "存款期限", render: (_, row) => <>{row.start}<br />{row.end}</> },
+        { title: "年利率", dataIndex: "rate", render: value => `${Number(value)}%` },
+        { title: "预计 / 实收利息", render: (_, row) => <>{yuan(row.estimatedInterest)}<br />{row.actual == null ? "—" : yuan(row.actual)}</> },
+        { title: "状态", render: (_, row) => <Tag color={row.due ? "gold" : undefined}>{row.due ? "到期待处理" : statuses[row.status]}</Tag> },
+        { title: "操作", render: (_, row) => row.status === "ACTIVE" && <Space wrap>
+          {row.due && <><Button size="small" onClick={() => open("settle", row)}>结清</Button><Button size="small" onClick={() => open("renew", row)}>转存</Button></>}
+          <Button size="small" onClick={() => open("withdraw", row)}>提前支取</Button>
+        </Space> }
+      ]} /> : <Table<Holding> rowKey="id" loading={loading} dataSource={holdings} scroll={{ x: 760 }}
+      columns={[
+        { title: "名称 / 代码", render: (_, row) => <>{row.name}<br />{row.code}</> },
+        { title: kind === "fund" ? "份额" : "股数", dataIndex: "quantity", render: Number },
+        { title: "成本", dataIndex: "cost", render: yuan },
+        { title: "市值", dataIndex: "value", render: yuan },
+        { title: "浮动盈亏", dataIndex: "profit", render: yuan },
+        { title: "估值日期", dataIndex: "pricedOn" },
+        { title: "操作", render: (_, row) => <Button size="small" onClick={() => open("holding", undefined, row)}>编辑 / 更新价格</Button> }
+      ]} />}
+    <Modal title={title} open={Boolean(mode)} onOk={form.submit} confirmLoading={saving}
+      onCancel={() => { if (!saving) setMode(undefined); }}>
+      <Form form={form} layout="vertical" onFinish={save}>
+        {mode === "new" && <>
+          <Typography.Paragraph>可用活期余额 {balance === undefined ? "—" : yuan(balance)}</Typography.Paragraph>
+          <Form.Item label="转入金额（元）" name="principal" rules={required}><InputNumber min={0.01} precision={2} /></Form.Item>
+          <Form.Item label="银行" name="bankId" rules={required}><Select placeholder="请选择银行"
+            options={banks.filter(bank => bank.enabled).map(bank => ({ label: bank.name, value: bank.id }))} /></Form.Item>
+          {!banks.some(bank => bank.enabled) && <Typography.Paragraph><Link to="/settings?tab=banks">添加银行</Link></Typography.Paragraph>}
+          <Form.Item label="存款名称" name="name" rules={required}><Input maxLength={100} /></Form.Item>
+          {balance !== undefined && principal != null && <Typography.Paragraph>
+            {principal > Number(balance) ? <Typography.Text type="danger">活期余额不足</Typography.Text> :
+              <>转入后余额 {yuan(Number(balance) - principal)}</>}
+          </Typography.Paragraph>}
+        </>}
+        {deposit && mode !== "holding" && mode !== "new" && <Typography.Paragraph>{deposit.bank} · {deposit.name} · 原本金 {yuan(deposit.principal)}</Typography.Paragraph>}
+        {(mode === "renew" || mode === "withdraw" || mode === "settle") &&
+          <Form.Item label="实收利息（元）" name="actual" rules={required}><InputNumber min={0} precision={2} /></Form.Item>}
+        {mode === "renew" && <>
+          <Form.Item label="转存方式" name="includeInterest"><Select options={[
+            { value: "all", label: "本金＋利息" }, { value: "principal", label: "仅本金" }
+          ]} /></Form.Item>
+          <Typography.Paragraph>新本金 {yuan(principal ?? 0)}</Typography.Paragraph>
+        </>}
+        {(mode === "withdraw" || mode === "settle") &&
+          <Form.Item label="到账日期" name="closedOn" rules={required}><DatePicker placeholder="请选择日期" /></Form.Item>}
+        {showTerm && <>
+          <Form.Item label="起息日" name="start" rules={required}><DatePicker placeholder="请选择起息日" /></Form.Item>
+          <Form.Item label="到期日" name="end" rules={required}><DatePicker placeholder="请选择到期日" /></Form.Item>
+          <Form.Item label="年利率（%）" name="rate" rules={required}><InputNumber min={0} max={100} precision={4} /></Form.Item>
+          <Typography.Paragraph>预计到期利息 {estimated === undefined ? "待试算" : yuan(estimated)}</Typography.Paragraph>
+          {estimated !== undefined && <Typography.Paragraph>预计本息 {yuan(Number(principal) + estimated)}</Typography.Paragraph>}
+        </>}
+        {mode === "holding" && <>
+          <Form.Item label="名称" name="name" rules={required}><Input maxLength={100} /></Form.Item>
+          <Form.Item label="代码" name="code" rules={required}><Input maxLength={50} /></Form.Item>
+          <Form.Item label={kind === "fund" ? "份额" : "股数"} name="quantity" rules={required}>
+            <InputNumber min={kind === "fund" ? 0.0001 : 1} precision={kind === "fund" ? 4 : 0} />
+          </Form.Item>
+          <Form.Item label="成本（元）" name="cost" rules={required}><InputNumber min={0} precision={2} /></Form.Item>
+          <Form.Item label={kind === "fund" ? "单位净值" : "股价"} name="price" rules={required}><InputNumber min={0} precision={4} /></Form.Item>
+          <Form.Item label="估值日期" name="pricedOn" rules={required}><DatePicker placeholder="请选择估值日期" /></Form.Item>
+        </>}
+      </Form>
+    </Modal>
+  </Card>;
+}

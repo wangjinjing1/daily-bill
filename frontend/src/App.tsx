@@ -5,8 +5,9 @@ import { AuthProvider, useAuth } from "./auth";
 import { DashboardLayout } from "./components/DashboardLayout";
 import { LoginPage } from "./pages/LoginPage";
 import { LedgerPage } from "./pages/LedgerPage";
-import { TypePage } from "./pages/TypePage";
-import { UserPage } from "./pages/UserPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { IncomePage } from "./pages/IncomePage";
+import { AssetsPage } from "./pages/AssetsPage";
 
 function PrivateRoutes() {
   const { user, loading } = useAuth();
@@ -22,8 +23,11 @@ function PrivateRoutes() {
       <Routes>
         <Route path="/" element={<Navigate to="/ledger" replace />} />
         <Route path="/ledger" element={<LedgerPage />} />
-        <Route path="/types" element={<TypePage />} />
-        {user.role === "SUPER_ADMIN" && <Route path="/users" element={<UserPage />} />}
+        <Route path="/income" element={<IncomePage />} />
+        <Route path="/assets" element={<AssetsPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/types" element={<Navigate replace to="/settings?tab=types" />} />
+        <Route path="/users" element={<Navigate replace to="/settings?tab=users" />} />
         <Route path="*" element={<Navigate to="/ledger" replace />} />
       </Routes>
     </DashboardLayout>

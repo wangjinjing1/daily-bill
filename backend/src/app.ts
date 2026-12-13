@@ -6,6 +6,8 @@ import { config } from "./config.js";
 import { buildSummaryWorkbook, buildTransactionWorkbook } from "./export.js";
 import { BillEntry, BillType, User } from "./models.js";
 import { assertAmount, assertCycleDay, assertDate, resolveExportRange } from "./utils.js";
+import { finance, withFinanceLock } from "./finance.js";
+import { CashMovement, Deposit, Directory, Holding, Income } from "./finance-models.js";
 
 export const app = express();
 
@@ -62,6 +64,8 @@ function requireSuperAdmin(req: express.Request, res: express.Response, next: ex
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
+
+app.use("/api/finance", requireAuth, finance);
 
 app.post(
   "/api/auth/login",
@@ -347,13 +351,13 @@ app.post(
       return;
     }
 
-    const entry = await BillEntry.create({
+    const entry = await withFinanceLock(user.id, transaction => BillEntry.create({
       userId: user.id,
       billTypeId,
       occurredOn,
       amount,
       note: note || null
-    });
+    }, { transaction }));
 
     const created = await BillEntry.findByPk(entry.id, {
       include: [{ model: BillType, as: "billType" }]
@@ -367,7 +371,7 @@ app.put(
   requireAuth,
   asyncHandler(async (req, res) => {
     const user = (req as express.Request & { user: RequestUser }).user;
-    const entry = await BillEntry.findOne({ where: { id: req.params.id, userId: user.id } });
+    const entry = await BillEntry.findOne({ where: { id: Number(req.params.id), userId: user.id } });
     if (!entry) {
       res.status(404).json({ message: "账单不存在" });
       return;
@@ -384,12 +388,12 @@ app.put(
       return;
     }
 
-    await entry.update({
+    await withFinanceLock(user.id, transaction => entry.update({
       occurredOn,
       amount,
       billTypeId,
       note: note || null
-    });
+    }, { transaction }));
 
     const updated = await BillEntry.findByPk(entry.id, {
       include: [{ model: BillType, as: "billType" }]
@@ -403,13 +407,13 @@ app.delete(
   requireAuth,
   asyncHandler(async (req, res) => {
     const user = (req as express.Request & { user: RequestUser }).user;
-    const entry = await BillEntry.findOne({ where: { id: req.params.id, userId: user.id } });
+    const entry = await BillEntry.findOne({ where: { id: Number(req.params.id), userId: user.id } });
     if (!entry) {
       res.status(404).json({ message: "账单不存在" });
       return;
     }
 
-    await entry.destroy();
+    await withFinanceLock(user.id, transaction => entry.destroy({ transaction }));
     res.json({ success: true });
   })
 );
@@ -563,9 +567,17 @@ app.delete(
       return;
     }
 
-    await BillEntry.destroy({ where: { userId: targetId } });
-    await BillType.destroy({ where: { userId: targetId } });
-    await target.destroy();
+    await withFinanceLock(targetId, async transaction => {
+      const options = { where: { userId: targetId }, transaction };
+      await CashMovement.destroy(options);
+      await Deposit.destroy(options);
+      await Income.destroy(options);
+      await Directory.destroy(options);
+      await Holding.destroy(options);
+      await BillEntry.destroy(options);
+      await BillType.destroy(options);
+      await target.destroy({ transaction });
+    }, false);
     res.json({ success: true });
   })
 );

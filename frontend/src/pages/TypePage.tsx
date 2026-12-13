@@ -17,7 +17,7 @@ function getErrorMessage(error: unknown) {
   return "操作失败";
 }
 
-export function TypePage() {
+export function TypePage({ endpoint = "/types", title = "记账类型" }: { endpoint?: string; title?: string }) {
   const [form] = Form.useForm();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
@@ -29,8 +29,10 @@ export function TypePage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const response = await api.get<BillType[]>("/types");
+      const response = await api.get<BillType[]>(endpoint);
       setData(response.data);
+    } catch (error) {
+      message.error(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -38,7 +40,7 @@ export function TypePage() {
 
   useEffect(() => {
     void loadData();
-  }, []);
+  }, [endpoint]);
 
   const columns: ColumnsType<BillType> = [
     { title: "名称", dataIndex: "name", key: "name" },
@@ -65,10 +67,10 @@ export function TypePage() {
             编辑
           </Button>
           <Popconfirm
-            title="确认删除该类型？"
+            title="确认删除该项目？"
             onConfirm={async () => {
               try {
-                await api.delete(`/types/${record.id}`);
+                await api.delete(`${endpoint}/${record.id}`);
                 message.success("删除成功");
                 await loadData();
               } catch (error: unknown) {
@@ -89,8 +91,7 @@ export function TypePage() {
     <Card className="page-card">
       <div className="page-head">
         <div>
-          <Typography.Title level={3}>记账类型</Typography.Title>
-          <Typography.Text type="secondary">每个用户维护自己的记账类型。</Typography.Text>
+          <Typography.Title level={3}>{title}</Typography.Title>
         </div>
         <Button
           type="primary"
@@ -102,14 +103,14 @@ export function TypePage() {
             setOpen(true);
           }}
         >
-          新增类型
+          新增{title === "银行管理" ? "银行" : "类型"}
         </Button>
       </div>
 
       <Table rowKey="id" loading={loading} dataSource={data} columns={columns} pagination={false} scroll={{ x: 560 }} />
 
       <Modal
-        title={editing ? "编辑记账类型" : "新增记账类型"}
+        title={(editing ? "编辑" : "新增") + (title === "银行管理" ? "银行" : title)}
         open={open}
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
@@ -121,9 +122,9 @@ export function TypePage() {
           onFinish={async (values) => {
             try {
               if (editing) {
-                await api.put(`/types/${editing.id}`, values);
+                await api.put(`${endpoint}/${editing.id}`, values);
               } else {
-                await api.post("/types", values);
+                await api.post(endpoint, values);
               }
               message.success("保存成功");
               setOpen(false);
