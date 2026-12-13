@@ -151,7 +151,7 @@ body {
   gap: 10px;
 }
 
-.finance-filters {
+.finance-asset-total, .finance-filters {
   margin-bottom: 16px;
 }
 
