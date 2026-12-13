@@ -7,7 +7,8 @@ import { buildSummaryWorkbook, buildTransactionWorkbook } from "./export.js";
 import { BillEntry, BillType, User } from "./models.js";
 import { assertAmount, assertCycleDay, assertDate, resolveExportRange } from "./utils.js";
 import { finance, withFinanceLock } from "./finance.js";
-import { CashMovement, Deposit, Directory, Holding, Income } from "./finance-models.js";
+import { CashMovement, Deposit, Directory, Holding, HoldingSnapshot, Income } from "./finance-models.js";
+import { reports } from "./reports.js";
 
 export const app = express();
 
@@ -66,6 +67,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/finance", requireAuth, finance);
+app.use("/api/reports", requireAuth, reports);
 
 app.post(
   "/api/auth/login",
@@ -575,6 +577,7 @@ app.delete(
       await Deposit.destroy(options);
       await Income.destroy(options);
       await Directory.destroy(options);
+      await HoldingSnapshot.destroy(options);
       await Holding.destroy(options);
       await BillEntry.destroy(options);
       await BillType.destroy(options);

@@ -8,6 +8,7 @@ import { LedgerPage } from "./pages/LedgerPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { IncomePage } from "./pages/IncomePage";
 import { AssetsPage } from "./pages/AssetsPage";
+import { ReportsPage } from "./pages/ReportsPage";
 
 function PrivateRoutes() {
   const { user, loading } = useAuth();
@@ -25,6 +26,7 @@ function PrivateRoutes() {
         <Route path="/ledger" element={<LedgerPage />} />
         <Route path="/income" element={<IncomePage />} />
         <Route path="/assets" element={<AssetsPage />} />
+        <Route path="/reports" element={<ReportsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/types" element={<Navigate replace to="/settings?tab=types" />} />
         <Route path="/users" element={<Navigate replace to="/settings?tab=users" />} />

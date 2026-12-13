@@ -3,7 +3,7 @@ import { Op, type Transaction } from "sequelize";
 import ExcelJS from "exceljs";
 import { sequelize } from "./db.js";
 import { BillEntry, BillType, User } from "./models.js";
-import { CashMovement, Deposit, Directory, Holding, Income } from "./finance-models.js";
+import { CashMovement, Deposit, Directory, Holding, HoldingSnapshot, Income } from "./finance-models.js";
 import { assertDate } from "./utils.js";
 
 export const finance = Router();
@@ -330,6 +330,10 @@ finance.put("/holdings/:kind/:id", route(async (req, res, userId) => {
   const row = await withFinanceLock(userId, async transaction => {
     const entry = await Holding.findOne({ where: { userId, kind, id: Number(req.params.id) }, transaction });
     if (!entry) throw new Error("持仓不存在");
+    if (data.pricedOn < entry.pricedOn) throw new Error("估值日期不能早于当前估值日期");
+    await HoldingSnapshot.create({
+      userId, holdingId: entry.id, quantity: entry.quantity, cost: entry.cost, price: entry.price, pricedOn: entry.pricedOn
+    }, { transaction });
     return entry.update(data, { transaction });
   });
   res.json(row);

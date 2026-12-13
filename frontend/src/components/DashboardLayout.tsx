@@ -5,7 +5,8 @@ import {
   SettingOutlined,
   WalletOutlined,
   UnorderedListOutlined,
-  RiseOutlined
+  RiseOutlined,
+  LineChartOutlined
 } from "@ant-design/icons";
 import { Avatar, Button, Drawer, Form, Grid, Input, Layout, Menu, Modal, Space, Typography, message } from "antd";
 import { PropsWithChildren, useMemo, useState } from "react";
@@ -43,6 +44,7 @@ export function DashboardLayout({ children }: PropsWithChildren) {
       { key: "/ledger", icon: <UnorderedListOutlined />, label: "支出" },
       { key: "/income", icon: <WalletOutlined />, label: "收入" },
       { key: "/assets", icon: <RiseOutlined />, label: "储蓄与理财" },
+      { key: "/reports", icon: <LineChartOutlined />, label: "报表" },
       { key: "/settings", icon: <SettingOutlined />, label: "系统设置" }
     ];
   }, []);

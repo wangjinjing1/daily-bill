@@ -47,3 +47,10 @@ export const Holding = sequelize.define<Row<{
   id: primaryId(), userId: ownerId(), kind: D.ENUM("fund", "stock"), name: text(100), code: text(50),
   quantity: decimal(4), cost: decimal(), price: decimal(4), pricedOn: date()
 }, { tableName: "investment_holdings", indexes: [{ fields: ["userId", "kind", "pricedOn"] }] });
+
+export const HoldingSnapshot = sequelize.define<Row<{
+  holdingId: number; quantity: string; cost: string; price: string; pricedOn: string;
+}>>("HoldingSnapshot", {
+  id: primaryId(), userId: ownerId(), holdingId: ownerId(),
+  quantity: decimal(4), cost: decimal(), price: decimal(4), pricedOn: date()
+}, { tableName: "investment_holding_snapshots", indexes: [{ fields: ["userId", "holdingId", "pricedOn"] }] });
