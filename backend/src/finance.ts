@@ -3,7 +3,7 @@ import { Op, type Transaction } from "sequelize";
 import ExcelJS from "exceljs";
 import { sequelize } from "./db.js";
 import { BillEntry, BillType, User } from "./models.js";
-import { CashMovement, Deposit, Directory, Holding, HoldingSnapshot, Income } from "./finance-models.js";
+import { CashMovement, CashTransfer, Deposit, Directory, Holding, HoldingSnapshot, Income } from "./finance-models.js";
 import { assertDate } from "./utils.js";
 
 export const finance = Router();
@@ -122,15 +122,17 @@ finance.delete("/directory/:kind/:id", route(async (req, res, userId) => {
   res.sendStatus(204);
 }));
 
-type CashRow = { key: string; date: string; label: string; note: string; amount: number; time: number; typeId?: number };
+type CashRow = { key: string; date: string; label: string; note: string; amount: number; time: number; typeId?: number; transfer?: boolean };
 const cashLabels = { OPENING: "期初活期余额", DEPOSIT: "转入储蓄", PAYOUT: "存款本息到账", RENEW_INTEREST: "转存利息到账" };
 
 async function cashRows(userId: number, transaction: Transaction) {
   const where = { userId, occurredOn: { [Op.lte]: today() } };
-  const [bills, incomes, movements, types, billTypes] = await Promise.all([
+  const [bills, incomes, movements, types, billTypes, transfers] = await Promise.all([
     BillEntry.findAll({ where, transaction }), Income.findAll({ where, transaction }),
     CashMovement.findAll({ where, transaction }), Directory.findAll({ where: { userId, kind: "income-type" }, transaction }),
-    BillType.findAll({ where: { userId }, transaction })
+    BillType.findAll({ where: { userId }, transaction }),
+    CashTransfer.findAll({ where: { occurredOn: where.occurredOn,
+      [Op.or]: [{ senderId: userId }, { recipientId: userId }] }, transaction })
   ]);
   const incomeNames = new Map(types.map(type => [type.id, type.name]));
   const billNames = new Map(billTypes.map(type => [type.id, type.name]));
@@ -140,7 +142,12 @@ async function cashRows(userId: number, transaction: Transaction) {
     ...bills.map(row => ({ key: `b${row.id}`, date: row.occurredOn, label: `支出 · ${billNames.get(row.billTypeId) ?? "其他"}`,
       note: row.note ?? "", amount: -cents(row.amount), time: (row.get("createdAt") as Date).getTime() })),
     ...movements.map(row => ({ key: `m${row.id}`, date: row.occurredOn, label: cashLabels[row.kind], note: row.note,
-      amount: cents(row.amount), time: row.kind === "OPENING" ? 0 : (row.get("createdAt") as Date).getTime() }))
+      amount: cents(row.amount), time: row.kind === "OPENING" ? 0 : (row.get("createdAt") as Date).getTime() })),
+    ...transfers.map(row => {
+      const outgoing = row.senderId === userId;
+      return { key: `t${row.id}`, date: row.occurredOn, label: outgoing ? `转出 · ${row.recipientName}` : `转入 · ${row.senderName}`,
+        note: row.note, amount: cents(row.amount) * (outgoing ? -1 : 1), time: (row.get("createdAt") as Date).getTime(), transfer: true };
+    })
   ];
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.time - b.time || a.key.localeCompare(b.key, "en", { numeric: true }));
 }
@@ -158,7 +165,8 @@ async function cashStatement(userId: number, query: Request["query"]) {
     const items = rows.flatMap(row => {
       balance += row.amount;
       if ((start && row.date < start) || (end && row.date > end) || Math.abs(row.amount) < min ||
-        Math.abs(row.amount) > max || (scope && (row.typeId === undefined || (scope !== "income" && scope !== String(row.typeId))))) return [];
+        Math.abs(row.amount) > max || (scope && (scope === "transfer" ? !row.transfer :
+          row.typeId === undefined || (scope !== "income" && scope !== String(row.typeId))))) return [];
       return [{ ...row, amount: money(row.amount), balance: money(balance) }];
     }).reverse();
     return { items, balance: money(balance), hasOpening, firstDate: rows[0]?.date };
@@ -166,6 +174,45 @@ async function cashStatement(userId: number, query: Request["query"]) {
 }
 
 finance.get("/cash", route(async (req, res, userId) => res.json(await cashStatement(userId, req.query))));
+
+finance.get("/cash/recipients", route(async (_req, res, userId) => {
+  const sender = await User.findByPk(userId);
+  if (!sender || sender.status !== "ENABLED") return res.sendStatus(403);
+  return res.json(await User.findAll({ attributes: ["id", "username"],
+    where: { id: { [Op.ne]: userId }, status: "ENABLED" }, order: [["username", "ASC"]] }));
+}));
+
+finance.post("/cash/transfers", route(async (req, res, userId) => {
+  const recipientId = Number(req.body?.recipientId);
+  if (!Number.isSafeInteger(recipientId) || recipientId <= 0 || recipientId === userId) throw new Error("请选择其他用户");
+  const amount = numberText(req.body?.amount, 2, true);
+  const note = label(req.body?.note, 255, false);
+  const requestId = req.body?.requestId;
+  if (typeof requestId !== "string" || !/^[0-9a-f]{32}$/.test(requestId)) throw new Error("划转请求编号不正确");
+
+  await sequelize.transaction(async transaction => {
+    // Lock both accounts in ID order, including when two users transfer in opposite directions.
+    const [firstId, secondId] = userId < recipientId ? [userId, recipientId] : [recipientId, userId];
+    const lock = { transaction, lock: transaction.LOCK.UPDATE };
+    const first = await User.findByPk(firstId, lock);
+    const second = await User.findByPk(secondId, lock);
+    const [sender, recipient] = firstId === userId ? [first, second] : [second, first];
+    if (!sender || sender.status !== "ENABLED") throw new Error("账号不可用");
+    const existing = await CashTransfer.findOne({ where: { senderId: userId, requestId }, transaction });
+    if (existing) {
+      if (existing.recipientId !== recipientId || cents(existing.amount) !== cents(amount) || existing.note !== note) {
+        throw new Error("该请求已完成，请关闭弹窗后重新发起划转");
+      }
+      return;
+    }
+    if (!recipient || recipient.status !== "ENABLED") throw new Error("收款用户不存在或已停用");
+    const rows = await cashRows(userId, transaction);
+    if (rows.reduce((sum, row) => sum + row.amount, 0) < cents(amount)) throw new Error("活期余额不足");
+    await CashTransfer.create({ senderId: userId, recipientId, senderName: sender.username,
+      recipientName: recipient.username, occurredOn: today(), amount, note, requestId }, { transaction });
+  });
+  res.sendStatus(204);
+}));
 
 finance.post("/income", route(async (req, res, userId) => {
   const occurredOn = postedDate(req.body?.occurredOn);

@@ -40,6 +40,19 @@ export const CashMovement = sequelize.define<Row<{
   occurredOn: date(), amount: decimal(), note: text(255), depositId: D.INTEGER.UNSIGNED
 }, { tableName: "cash_movements", indexes: [{ fields: ["userId", "occurredOn"] }] });
 
+type TransferFields = {
+  senderId: number; recipientId: number; senderName: string; recipientName: string;
+  occurredOn: string; amount: string; note: string; requestId: string;
+};
+export const CashTransfer = sequelize.define<Model<TransferFields & { id: number }, TransferFields> & TransferFields & { id: number }>("CashTransfer", {
+  id: primaryId(), senderId: ownerId(), recipientId: ownerId(),
+  senderName: text(50), recipientName: text(50), occurredOn: date(), amount: decimal(),
+  note: text(255), requestId: text(32)
+}, { tableName: "finance_cash_transfers", indexes: [
+  { unique: true, fields: ["senderId", "requestId"] },
+  { fields: ["recipientId", "occurredOn"] }
+] });
+
 export const Holding = sequelize.define<Row<{
   kind: "fund" | "stock"; name: string; code: string; quantity: string;
   cost: string; price: string; pricedOn: string;

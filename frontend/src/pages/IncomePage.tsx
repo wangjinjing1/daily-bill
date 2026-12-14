@@ -1,7 +1,7 @@
 import { DownloadOutlined, PlusOutlined, SwapOutlined } from "@ant-design/icons";
 import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Statistic, Table, Typography, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { FinanceDates } from "../components/FinanceDates";
@@ -10,7 +10,9 @@ import { dateParams, exportFinance, financeError, formatDay, yuan, type DateRang
 type Entry = { key: string; date: string; label: string; note: string; amount: string; balance: string };
 type Statement = { items: Entry[]; balance: string; hasOpening: boolean; firstDate?: string };
 type Filters = { scope?: string; min?: number; max?: number; start?: string; end?: string };
-type Editor = { occurredOn: Dayjs; amount: number; typeId?: number; note?: string };
+type Editor = { occurredOn: Dayjs; amount: number; typeId?: number; recipientId?: number; note?: string };
+type EditorMode = "income" | "opening" | "transfer";
+type Recipient = { id: number; username: string };
 
 export function IncomePage() {
   const [form] = Form.useForm<Editor>();
@@ -19,7 +21,11 @@ export function IncomePage() {
   const [filters, setFilters] = useState<Filters>({});
   const [statement, setStatement] = useState<Statement>();
   const [types, setTypes] = useState<DirectoryItem[]>([]);
-  const [editor, setEditor] = useState<"income" | "opening">();
+  const [editor, setEditor] = useState<EditorMode>();
+  const [recipients, setRecipients] = useState<Recipient[]>([]);
+  const [loadingRecipients, setLoadingRecipients] = useState(false);
+  const transferRequestId = useRef("");
+  const submitting = useRef(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -49,13 +55,29 @@ export function IncomePage() {
     return () => controller.abort();
   }, []);
 
-  function open(mode: "income" | "opening") {
+  useEffect(() => {
+    if (editor !== "transfer") return;
+    const controller = new AbortController();
+    setRecipients([]);
+    setLoadingRecipients(true);
+    void api.get<Recipient[]>("/finance/cash/recipients", { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setRecipients(data); })
+      .catch(error => { if (!controller.signal.aborted) message.error(financeError(error)); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingRecipients(false); });
+    return () => controller.abort();
+  }, [editor]);
+
+  function open(mode: EditorMode) {
     const first = statement?.firstDate;
     form.resetFields();
     form.setFieldsValue({
       occurredOn: mode === "opening" && first ? dayjs(first) : dayjs(),
       typeId: types.find(type => type.enabled && type.isDefault)?.id
     });
+    if (mode === "transfer") {
+      transferRequestId.current = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+    }
     setEditor(mode);
   }
 
@@ -73,6 +95,7 @@ export function IncomePage() {
         <Space wrap>
           {statement && !statement.hasOpening && <Button onClick={() => open("opening")}>设置期初余额</Button>}
           <Link to="/assets?transfer=1" className="ant-btn ant-btn-default"><SwapOutlined /> 转入储蓄</Link>
+          <Button icon={<SwapOutlined />} onClick={() => open("transfer")}>转给其他用户</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => open("income")}>新增收入</Button>
         </Space>
       </div>
@@ -85,7 +108,8 @@ export function IncomePage() {
         <FinanceDates value={range} onChange={setRange} />
         <Form.Item name="scope">
           <Select allowClear placeholder="全部流水" aria-label="流水范围" options={[
-            { label: "全部收入", value: "income" }, ...types.map(type => ({ label: type.name, value: String(type.id) }))
+            { label: "全部收入", value: "income" }, { label: "内部划转", value: "transfer" },
+            ...types.map(type => ({ label: type.name, value: String(type.id) }))
           ]} />
         </Form.Item>
         <Form.Item name="min"><InputNumber min={0} precision={2} placeholder="最小金额" aria-label="最小金额" /></Form.Item>
@@ -97,7 +121,7 @@ export function IncomePage() {
             try {
               const params = readFilters();
               setFilters(params);
-              await exportFinance("cash", params.scope ? "收入流水" : "活期流水", params);
+              await exportFinance("cash", params.scope === "transfer" ? "内部划转流水" : params.scope ? "收入流水" : "活期流水", params);
             } catch (error) { message.error(financeError(error)); }
           }}>导出流水</Button>
         </Space>
@@ -111,29 +135,44 @@ export function IncomePage() {
           { title: "变动后余额", dataIndex: "balance", align: "right", width: 135, render: value => yuan(value) }
         ]} />
     </Card>
-    <Modal title={editor === "opening" ? "设置期初余额" : "新增收入"} open={Boolean(editor)} confirmLoading={saving}
+    <Modal title={editor === "transfer" ? "转给其他用户" : editor === "opening" ? "设置期初余额" : "新增收入"}
+      open={Boolean(editor)} confirmLoading={saving} okText={editor === "transfer" ? "确认转账" : undefined}
       onCancel={() => { if (!saving) setEditor(undefined); }} onOk={form.submit}>
       <Form form={form} layout="vertical" onFinish={async values => {
-        if (saving) return;
+        if (submitting.current) return;
+        submitting.current = true;
         setSaving(true);
         try {
-          await api.post(editor === "opening" ? "/finance/cash/opening" : "/finance/income", {
-            ...values, occurredOn: formatDay(values.occurredOn)
-          });
+          if (editor === "transfer") {
+            const { recipientId, amount, note } = values;
+            await api.post("/finance/cash/transfers", { recipientId, amount, note, requestId: transferRequestId.current });
+          } else {
+            await api.post(editor === "opening" ? "/finance/cash/opening" : "/finance/income", {
+              ...values, occurredOn: formatDay(values.occurredOn)
+            });
+          }
           setEditor(undefined);
           setFilters({ ...filters });
-          message.success("已保存");
+          message.success(editor === "transfer" ? "划转成功" : "已保存");
         } catch (error) { message.error(financeError(error)); }
-        finally { setSaving(false); }
+        finally { submitting.current = false; setSaving(false); }
       }}>
-        <Form.Item label="日期" name="occurredOn" rules={[{ required: true }]}><DatePicker placeholder="请选择日期" /></Form.Item>
+        {editor === "transfer" ? <>
+          <Typography.Paragraph>可用活期余额 {statement ? yuan(statement.balance) : "—"}</Typography.Paragraph>
+          <Form.Item label="收款用户" name="recipientId" rules={[{ required: true, message: "请选择收款用户" }]}>
+            <Select showSearch optionFilterProp="label" loading={loadingRecipients} placeholder="请选择收款用户"
+              notFoundContent={loadingRecipients ? "加载中" : "没有可用的收款用户"}
+              options={recipients.map(user => ({ value: user.id, label: user.username }))} />
+          </Form.Item>
+        </> : <Form.Item label="日期" name="occurredOn" rules={[{ required: true }]}><DatePicker placeholder="请选择日期" /></Form.Item>}
         {editor === "income" && <Form.Item label="收入类型" name="typeId" rules={[{ required: true }]}>
           <Select placeholder="请选择收入类型" options={types.filter(type => type.enabled).map(type => ({ value: type.id, label: type.name }))} />
         </Form.Item>}
         <Form.Item label="金额（元）" name="amount" rules={[{ required: true }]}>
           <InputNumber min={editor === "opening" ? 0 : 0.01} precision={2} />
         </Form.Item>
-        {editor === "income" && <Form.Item label="备注" name="note"><Input.TextArea maxLength={255} /></Form.Item>}
+        {(editor === "income" || editor === "transfer") &&
+          <Form.Item label="备注" name="note"><Input.TextArea maxLength={255} /></Form.Item>}
       </Form>
     </Modal>
   </Space>;
