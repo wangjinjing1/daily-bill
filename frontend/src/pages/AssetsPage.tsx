@@ -1,5 +1,6 @@
 import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Statistic, Table, Tabs, Tag, Typography, message } from "antd";
+import type { Key } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -35,6 +36,16 @@ export function AssetsPage() {
   const [params, setParams] = useSearchParams();
   const [form] = Form.useForm<Fields>();
   const [kind, setKind] = useState<Kind>("deposit");
+  const [assetSorts, setAssetSorts] = useState<Partial<Record<Kind, { key: string; order: "ascend" | "descend" }>>>({});
+  const sort = assetSorts[kind];
+  const sortDirection = sort ? (sort.order === "ascend" ? "asc" : "desc") : undefined;
+  const sortProps = (key: string) => ({ sorter: true as const, sortOrder: sort?.key === key ? sort.order : null });
+  type ColumnSort = { columnKey?: Key; order?: "ascend" | "descend" | null };
+  const changeSort = (_: unknown, __: unknown, sorter: ColumnSort | ColumnSort[], extra: { action: string }) => {
+    if (extra.action !== "sort" || Array.isArray(sorter)) return;
+    const { columnKey, order } = sorter;
+    setAssetSorts(previous => ({ ...previous, [kind]: typeof columnKey === "string" && order ? { key: columnKey, order } : undefined }));
+  };
   const [range, setRange] = useState<DateRange>(todayRange);
   const [bankId, setBankId] = useState<number>();
   const [query, setQuery] = useState(() => ({ ...dateParams(todayRange()), bankId: undefined as number | undefined }));
@@ -63,7 +74,7 @@ export function AssetsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const config = { params: query, signal: controller.signal };
+    const config = { params: { ...query, sortBy: sort?.key, sortDirection }, signal: controller.signal };
     setLoading(true);
     const request = kind === "deposit"
       ? api.get<Deposit[]>("/finance/deposits", config).then(({ data }) => { if (!controller.signal.aborted) setDeposits(data); })
@@ -71,7 +82,7 @@ export function AssetsPage() {
     void request.catch(error => { if (!controller.signal.aborted) message.error(financeError(error)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [kind, query]);
+  }, [kind, query, sort?.key, sortDirection]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -198,31 +209,33 @@ export function AssetsPage() {
           try {
             const filters = selectedFilters();
             setQuery(filters);
-            await exportFinance(kind, kinds[kind], filters);
+            await exportFinance(kind, kinds[kind], { ...filters, sortBy: sort?.key, sortDirection });
           } catch (error) { message.error(financeError(error)); }
         }}>导出{kinds[kind]}</Button>
       </Space>
     </div>
     <Typography.Paragraph type="secondary">{kind === "deposit" ? "按在存期间查询，包含历史存款" : "按最新估值日期查询"}</Typography.Paragraph>
-    {kind === "deposit" ? <Table<Deposit> rowKey="id" loading={loading} dataSource={deposits} scroll={{ x: 950 }}
+    {kind === "deposit" ? <Table<Deposit> key={kind} rowKey="id" loading={loading} dataSource={deposits} scroll={{ x: 950 }} onChange={changeSort}
       columns={[
         { title: "银行 / 存款", render: (_, row) => <>{row.bank}<br />{row.name}</> },
-        { title: "本金", dataIndex: "principal", render: yuan },
-        { title: "存款期限", render: (_, row) => <>{row.start}<br />{row.end}</> },
-        { title: "年利率", dataIndex: "rate", render: value => `${Number(value)}%` },
-        { title: "预计 / 实收利息", render: (_, row) => <>{yuan(row.estimatedInterest)}<br />{row.actual == null ? "—" : yuan(row.actual)}</> },
+        { title: "本金", key: "principal", dataIndex: "principal", ...sortProps("principal"), render: yuan },
+        { title: "存款期限", key: "term", ...sortProps("term"), render: (_, row) => <>{row.start}<br />{row.end}</> },
+        { title: "年利率", key: "rate", dataIndex: "rate", ...sortProps("rate"), render: value => `${Number(value)}%` },
+        { title: "预计 / 实收利息", key: "interest",
+          ...sortProps("interest"),
+          render: (_, row) => <>{yuan(row.estimatedInterest)}<br />{row.actual == null ? "—" : yuan(row.actual)}</> },
         { title: "状态", render: (_, row) => <Tag color={row.due ? "gold" : undefined}>{row.due ? "到期待处理" : statuses[row.status]}</Tag> },
         { title: "操作", render: (_, row) => row.status === "ACTIVE" && <Space wrap>
           {row.due && <><Button size="small" onClick={() => open("settle", row)}>结清</Button><Button size="small" onClick={() => open("renew", row)}>转存</Button></>}
           <Button size="small" onClick={() => open("withdraw", row)}>提前支取</Button>
         </Space> }
-      ]} /> : <Table<Holding> rowKey="id" loading={loading} dataSource={holdings} scroll={{ x: 760 }}
+      ]} /> : <Table<Holding> key={kind} rowKey="id" loading={loading} dataSource={holdings} scroll={{ x: 760 }} onChange={changeSort}
       columns={[
         { title: "名称 / 代码", render: (_, row) => <>{row.name}<br />{row.code}</> },
         { title: kind === "fund" ? "份额" : "股数", dataIndex: "quantity", render: Number },
-        { title: "成本", dataIndex: "cost", render: yuan },
-        { title: "市值", dataIndex: "value", render: yuan },
-        { title: "浮动盈亏", dataIndex: "profit", render: yuan },
+        { title: "成本", key: "cost", dataIndex: "cost", ...sortProps("cost"), render: yuan },
+        { title: "市值", key: "value", dataIndex: "value", ...sortProps("value"), render: yuan },
+        { title: "浮动盈亏", key: "profit", dataIndex: "profit", ...sortProps("profit"), render: yuan },
         { title: "估值日期", dataIndex: "pricedOn" },
         { title: "操作", render: (_, row) => <Button size="small" onClick={() => open("holding", undefined, row)}>编辑 / 更新价格</Button> }
       ]} />}

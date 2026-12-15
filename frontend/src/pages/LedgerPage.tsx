@@ -128,6 +128,8 @@ export function LedgerPage() {
   const [data, setData] = useState<LedgerResponse>({ items: [], total: 0, page: 1, pageSize: 10, summaryAmount: "0.00" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [amountOrder, setAmountOrder] = useState<"ascend" | "descend" | null>(null);
+  const amountOrderParam = amountOrder === "ascend" ? "asc" : amountOrder === "descend" ? "desc" : undefined;
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -141,6 +143,8 @@ export function LedgerPage() {
   const [savingExportSettings, setSavingExportSettings] = useState(false);
   const hasInitializedQueryRange = useRef(false);
   const hasSkippedInitialQueryRangeSync = useRef(false);
+  const appliedFilters = useRef<BillQueryFilters>({});
+  const latestRequest = useRef(0);
 
   const enabledTypes = useMemo(() => types.filter((item) => item.enabled), [types]);
   const preferredBillTypeId = useMemo(() => {
@@ -154,10 +158,9 @@ export function LedgerPage() {
   };
 
   const loadBills = async (targetPage = page, targetPageSize = pageSize, filters?: BillQueryFilters) => {
-    const dates = filters && "dates" in filters ? filters.dates : queryDates;
-    const typeId = filters && "typeId" in filters ? filters.typeId : queryTypeId;
-    const minAmount = filters && "minAmount" in filters ? filters.minAmount : queryMinAmount;
-    const maxAmount = filters && "maxAmount" in filters ? filters.maxAmount : queryMaxAmount;
+    if (filters) appliedFilters.current = filters;
+    const { dates, typeId, minAmount, maxAmount } = appliedFilters.current;
+    const request = ++latestRequest.current;
 
     setLoading(true);
     try {
@@ -165,6 +168,7 @@ export function LedgerPage() {
         params: {
           page: targetPage,
           pageSize: targetPageSize,
+          amountOrder: amountOrderParam,
           typeId: typeId ?? undefined,
           startDate: dates?.[0]?.format("YYYY-MM-DD"),
           endDate: dates?.[1]?.format("YYYY-MM-DD"),
@@ -172,9 +176,9 @@ export function LedgerPage() {
           maxAmount: maxAmount ?? undefined
         }
       });
-      setData(response.data);
+      if (request === latestRequest.current) setData(response.data);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
@@ -187,14 +191,14 @@ export function LedgerPage() {
       return;
     }
 
-    const shouldInitializeQueryRange = !hasInitializedQueryRange.current;
-    const nextQueryDates = shouldInitializeQueryRange ? queryDates ?? getQueryRangeFromUser(user) ?? getDefaultRange() : queryDates;
-    if (shouldInitializeQueryRange) {
+    if (!hasInitializedQueryRange.current) {
+      const nextQueryDates = getQueryRangeFromUser(user) ?? getDefaultRange();
       hasInitializedQueryRange.current = true;
       setQueryDates(nextQueryDates);
+      appliedFilters.current = { dates: nextQueryDates };
     }
-    void loadBills(page, pageSize, { dates: nextQueryDates });
-  }, [authLoading, page, pageSize]);
+    void loadBills(page, pageSize).catch(error => message.error(getErrorMessage(error)));
+  }, [authLoading, page, pageSize, amountOrder]);
 
   useEffect(() => {
     const userRange = getExportRangeFromUser(user);
@@ -208,7 +212,7 @@ export function LedgerPage() {
       const queryRange = getQueryRangeFromUser(user) ?? getDefaultRange();
       setQueryDates(queryRange);
       setPage(1);
-      void loadBills(1, pageSize, { dates: queryRange });
+      void loadBills(1, pageSize, { ...appliedFilters.current, dates: queryRange });
     }
   }, [user?.exportCycleDay]);
 
@@ -255,6 +259,8 @@ export function LedgerPage() {
       dataIndex: "amount",
       key: "amount",
       width: 120,
+      sorter: true,
+      sortOrder: amountOrder,
       render: (value: string) => <Typography.Text strong>{Number(value).toFixed(2)}</Typography.Text>
     },
     { title: "备注", dataIndex: "note", key: "note", width: 220 },
@@ -295,7 +301,8 @@ export function LedgerPage() {
       const response = await api.get(`/bills/export/${type}`, {
         params: {
           startDate: start.format("YYYY-MM-DD"),
-          endDate: end.format("YYYY-MM-DD")
+          endDate: end.format("YYYY-MM-DD"),
+          amountOrder: amountOrderParam
         },
         responseType: "blob"
       });
@@ -384,7 +391,7 @@ export function LedgerPage() {
             icon={<SearchOutlined />}
             onClick={async () => {
               setPage(1);
-              await loadBills(1, pageSize);
+              await loadBills(1, pageSize, { dates: queryDates, typeId: queryTypeId, minAmount: queryMinAmount, maxAmount: queryMaxAmount });
             }}
           >
             查询
@@ -408,6 +415,11 @@ export function LedgerPage() {
           loading={loading}
           dataSource={data.items}
           columns={columns}
+          onChange={(_, __, sorter, extra) => {
+            if (extra.action !== "sort" || Array.isArray(sorter)) return;
+            setAmountOrder(sorter.order ?? null);
+            setPage(1);
+          }}
           scroll={{ x: 780 }}
           title={() => (
             <div className="ledger-summary-row">

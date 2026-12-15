@@ -1,6 +1,6 @@
 import cors from "cors";
 import express from "express";
-import { Op } from "sequelize";
+import { Op, type Order } from "sequelize";
 import { comparePassword, hashPassword, signToken, verifyToken } from "./auth.js";
 import { config } from "./config.js";
 import { buildSummaryWorkbook, buildTransactionWorkbook } from "./export.js";
@@ -11,6 +11,13 @@ import { CashMovement, Deposit, Directory, Holding, HoldingSnapshot, Income } fr
 import { reports } from "./reports.js";
 
 export const app = express();
+
+function billOrder(amountOrder: unknown): Order {
+  const fallback: Order = [["occurredOn", "DESC"], ["id", "DESC"]];
+  return amountOrder === "asc" || amountOrder === "desc"
+    ? [["amount", amountOrder === "asc" ? "ASC" : "DESC"], ...fallback]
+    : fallback;
+}
 
 app.use(cors({ origin: config.corsOrigin, credentials: true }));
 app.use(express.json());
@@ -322,7 +329,7 @@ app.get(
       BillEntry.findAndCountAll({
         where,
         include: [{ model: BillType, as: "billType" }],
-        order: [["occurredOn", "DESC"], ["id", "DESC"]],
+        order: billOrder(req.query.amountOrder),
         offset: (page - 1) * pageSize,
         limit: pageSize
       }),
@@ -440,7 +447,7 @@ app.get(
         occurredOn: { [Op.between]: [start, end] }
       },
       include: [{ model: BillType, as: "billType" }],
-      order: [["occurredOn", "ASC"], ["id", "ASC"]]
+      order: billOrder(req.query.amountOrder)
     });
 
     const buffer = await buildTransactionWorkbook(entries as Array<BillEntry & { billType?: BillType }>);
@@ -471,7 +478,7 @@ app.get(
       order: [["occurredOn", "ASC"], ["id", "ASC"]]
     });
 
-    const buffer = await buildSummaryWorkbook(entries as Array<BillEntry & { billType?: BillType }>);
+    const buffer = await buildSummaryWorkbook(entries as Array<BillEntry & { billType?: BillType }>, req.query.amountOrder);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="summary-${start}-${end}.xlsx"`);
     res.send(Buffer.from(buffer));

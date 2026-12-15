@@ -248,6 +248,19 @@ function term(body: Request["body"]) {
   return { start, end, rate };
 }
 
+function sortAssets<T>(items: T[], query: Request["query"], fields: Record<string, (row: T) => number | string>) {
+  const { sortBy, sortDirection } = query;
+  if (typeof sortBy !== "string" || !Object.hasOwn(fields, sortBy) ||
+    (sortDirection !== "asc" && sortDirection !== "desc")) return items;
+  const read = fields[sortBy];
+  const direction = sortDirection === "asc" ? 1 : -1;
+  return items.sort((a, b) => {
+    const left = read(a);
+    const right = read(b);
+    return direction * (left < right ? -1 : left > right ? 1 : 0);
+  });
+}
+
 async function depositList(userId: number, query: Request["query"]) {
   const { start, end } = period(query);
   const bankId = query.bankId ? Number(query.bankId) : undefined;
@@ -256,10 +269,14 @@ async function depositList(userId: number, query: Request["query"]) {
     Directory.findAll({ where: { userId, kind: "bank" } })
   ]);
   const bankNames = new Map(banks.map(bank => [bank.id, bank.name]));
-  return rows.filter(row => (!end || row.start <= end) && (!start || (row.closedOn ?? today()) >= start)).map(row => ({
+  const items = rows.filter(row => (!end || row.start <= end) && (!start || (row.closedOn ?? today()) >= start)).map(row => ({
     ...row.toJSON(), bank: bankNames.get(row.bankId), estimatedInterest: estimatedInterest(row),
     due: row.status === "ACTIVE" && row.end <= today()
   }));
+  return sortAssets(items, query, {
+    principal: row => Number(row.principal), term: row => row.end,
+    rate: row => Number(row.rate), interest: row => Number(row.actual ?? row.estimatedInterest)
+  });
 }
 
 finance.get("/deposits", route(async (req, res, userId) => res.json(await depositList(userId, req.query))));
@@ -348,9 +365,12 @@ function investmentKind(value: unknown) {
 async function holdings(userId: number, kind: "fund" | "stock", query: Request["query"]) {
   const { start, end } = period(query);
   const rows = await Holding.findAll({ where: { userId, kind }, order: [["pricedOn", "DESC"], ["id", "DESC"]] });
-  return rows.filter(row => (!start || row.pricedOn >= start) && (!end || row.pricedOn <= end)).map(row => {
+  const items = rows.filter(row => (!start || row.pricedOn >= start) && (!end || row.pricedOn <= end)).map(row => {
     const value = Math.round(Number(row.price) * Number(row.quantity) * 100);
     return { ...row.toJSON(), value: money(value), profit: money(value - cents(row.cost)) };
+  });
+  return sortAssets(items, query, {
+    cost: row => Number(row.cost), value: row => Number(row.value), profit: row => Number(row.profit)
   });
 }
 

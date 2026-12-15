@@ -28,7 +28,7 @@ export async function buildTransactionWorkbook(entries: Array<BillEntry & { bill
   return workbook.xlsx.writeBuffer();
 }
 
-export async function buildSummaryWorkbook(entries: Array<BillEntry & { billType?: BillType }>) {
+export async function buildSummaryWorkbook(entries: Array<BillEntry & { billType?: BillType }>, amountOrder?: unknown) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("汇总");
 
@@ -52,13 +52,13 @@ export async function buildSummaryWorkbook(entries: Array<BillEntry & { billType
 
   sheet.addRow(["日期", ...typeNames, "合计"]);
 
-  Array.from(dateMap.entries())
-    .sort(([left], [right]) => left.localeCompare(right))
-    .forEach(([date, amounts]) => {
-      const rowValues = typeNames.map((typeName) => formatAmount(amounts[typeName] ?? 0));
-      const rowTotal = formatAmount(rowValues.reduce((sum, value) => sum + value, 0));
-      sheet.addRow([date, ...rowValues, rowTotal]);
-    });
+  const dailyRows = Array.from(dateMap, ([date, amounts]) => {
+    const values = typeNames.map(typeName => formatAmount(amounts[typeName] ?? 0));
+    return { date, values, total: formatAmount(values.reduce((sum, value) => sum + value, 0)) };
+  });
+  dailyRows.sort((a, b) => (amountOrder === "asc" ? a.total - b.total : amountOrder === "desc" ? b.total - a.total : 0)
+    || b.date.localeCompare(a.date));
+  dailyRows.forEach(({ date, values, total }) => sheet.addRow([date, ...values, total]));
 
   const columnTotals = typeNames.map((typeName) => formatAmount(typeTotals[typeName] ?? 0));
   const grandTotal = formatAmount(columnTotals.reduce((sum, value) => sum + value, 0));
