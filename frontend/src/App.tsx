@@ -42,9 +42,20 @@ export function App() {
       locale={zhCN}
       theme={{
         token: {
-          colorPrimary: "#186f65",
+          colorPrimary: "#2963b1",
+          colorPrimaryHover: "#205295",
+          colorLink: "#2963b1",
+          colorText: "#203047",
+          colorTextSecondary: "#52657d",
+          colorBgLayout: "#f7faff",
+          colorBorder: "#cbd8e8",
           borderRadius: 14,
           fontFamily: "'Segoe UI', 'PingFang SC', sans-serif"
+        },
+        components: {
+          Menu: { itemSelectedBg: "#eaf3ff", itemSelectedColor: "#2963b1", itemHoverBg: "#f7faff" },
+          Layout: { headerBg: "#e3efff", siderBg: "#e3efff" },
+          Table: { headerBg: "#f7faff", rowHoverBg: "#eaf3ff" }
         }
       }}
     >

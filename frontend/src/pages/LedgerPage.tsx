@@ -252,7 +252,7 @@ export function LedgerPage() {
       title: "记账类型",
       key: "billType",
       width: 120,
-      render: (_, record) => <Tag color="green">{record.billType?.name ?? "-"}</Tag>
+      render: (_, record) => <Tag>{record.billType?.name ?? "-"}</Tag>
     },
     {
       title: "金额(元)",
@@ -423,7 +423,7 @@ export function LedgerPage() {
           scroll={{ x: 780 }}
           title={() => (
             <div className="ledger-summary-row">
-              <Tag color="blue">汇总</Tag>
+              <span>汇总：</span>
               <Typography.Text strong>{Number(data.summaryAmount).toFixed(2)}</Typography.Text>
             </div>
           )}

@@ -70,7 +70,7 @@ export function DashboardLayout({ children }: PropsWithChildren) {
         <Sider width={220} className="app-sider">
           <div className="brand-block">
             <div className="brand-mark">
-              <img src="/bill-mark.png" alt="Bill" className="brand-icon" />
+              <img src={import.meta.env.BASE_URL + "bill-mark.svg?v=5"} alt="Bill" className="brand-icon" />
               <div>
                 <Typography.Title level={3}>Bill</Typography.Title>
                 <Typography.Text>账单管理</Typography.Text>

@@ -57,7 +57,7 @@ function Trend({ points, format, label, onSelect }: {
           return <g key={i}><line x1={left} x2={left + plotWidth} y1={y(value)} y2={y(value)} />
             <text x={left - 8} y={y(value) + 4} textAnchor="end">{axisLabel(value)}</text></g>;
         })}
-        <path d={path} fill="none" stroke="#186f65" strokeWidth={2} />
+        <path d={path} fill="none" stroke="var(--theme-accent)" strokeWidth={2} />
         {points.map(({ value, period }, i) => value !== null &&
           <g key={period} role="button" tabIndex={0} className="report-point"
             aria-label={`${period} · ${format(value)}，查看人员构成`}
@@ -69,7 +69,7 @@ function Trend({ points, format, label, onSelect }: {
             }}>
             <title>{period} · {format(value)}</title>
             <circle cx={x(i)} cy={y(value)} r={Math.min(16, Math.max(5, plotWidth / Math.max(2, points.length - 1) / 2))} fill="transparent" />
-            <circle className="report-dot" cx={x(i)} cy={y(value)} r={points.length > 40 ? 2 : 4} fill="#186f65" />
+            <circle className="report-dot" cx={x(i)} cy={y(value)} r={points.length > 40 ? 2 : 4} fill="var(--theme-accent)" />
           </g>)}
         {ticks.map(i => <text key={i} x={x(i)} y={210} textAnchor={i === points.length - 1 ? "end" : "middle"}>{points[i]?.period}</text>)}
       </svg>}

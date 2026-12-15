@@ -89,7 +89,7 @@ export function IncomePage() {
   }
 
   return <Space direction="vertical" size={16} className="finance-page">
-    <Card className="page-card">
+    <Card className="page-card cash-balance-card">
       <div className="page-head">
         <Statistic title="活期余额" value={statement ? yuan(statement.balance) : "—"} />
         <Space wrap>
