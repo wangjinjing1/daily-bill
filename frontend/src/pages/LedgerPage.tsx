@@ -128,8 +128,11 @@ export function LedgerPage() {
   const [data, setData] = useState<LedgerResponse>({ items: [], total: 0, page: 1, pageSize: 10, summaryAmount: "0.00" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [amountOrder, setAmountOrder] = useState<"ascend" | "descend" | null>(null);
-  const amountOrderParam = amountOrder === "ascend" ? "asc" : amountOrder === "descend" ? "desc" : undefined;
+  const [sort, setSort] = useState<{ key: "occurredOn" | "amount"; order: "ascend" | "descend" }>({
+    key: "occurredOn", order: "ascend"
+  });
+  const direction = sort.order === "ascend" ? "asc" : "desc";
+  const sortParams = sort.key === "amount" ? { amountOrder: direction } : { dateOrder: direction };
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -168,7 +171,7 @@ export function LedgerPage() {
         params: {
           page: targetPage,
           pageSize: targetPageSize,
-          amountOrder: amountOrderParam,
+          ...sortParams,
           typeId: typeId ?? undefined,
           startDate: dates?.[0]?.format("YYYY-MM-DD"),
           endDate: dates?.[1]?.format("YYYY-MM-DD"),
@@ -198,7 +201,7 @@ export function LedgerPage() {
       appliedFilters.current = { dates: nextQueryDates };
     }
     void loadBills(page, pageSize).catch(error => message.error(getErrorMessage(error)));
-  }, [authLoading, page, pageSize, amountOrder]);
+  }, [authLoading, page, pageSize, sort]);
 
   useEffect(() => {
     const userRange = getExportRangeFromUser(user);
@@ -247,7 +250,8 @@ export function LedgerPage() {
   };
 
   const columns: ColumnsType<BillEntry> = [
-    { title: "日期", dataIndex: "occurredOn", key: "occurredOn", width: 120 },
+    { title: "日期", dataIndex: "occurredOn", key: "occurredOn", width: 120, sorter: true,
+      sortOrder: sort.key === "occurredOn" ? sort.order : null },
     {
       title: "记账类型",
       key: "billType",
@@ -260,7 +264,7 @@ export function LedgerPage() {
       key: "amount",
       width: 120,
       sorter: true,
-      sortOrder: amountOrder,
+      sortOrder: sort.key === "amount" ? sort.order : null,
       render: (value: string) => <Typography.Text strong>{Number(value).toFixed(2)}</Typography.Text>
     },
     { title: "备注", dataIndex: "note", key: "note", width: 220 },
@@ -302,7 +306,7 @@ export function LedgerPage() {
         params: {
           startDate: start.format("YYYY-MM-DD"),
           endDate: end.format("YYYY-MM-DD"),
-          amountOrder: amountOrderParam
+          ...sortParams
         },
         responseType: "blob"
       });
@@ -417,7 +421,9 @@ export function LedgerPage() {
           columns={columns}
           onChange={(_, __, sorter, extra) => {
             if (extra.action !== "sort" || Array.isArray(sorter)) return;
-            setAmountOrder(sorter.order ?? null);
+            const { columnKey, order } = sorter;
+            setSort(order && (columnKey === "occurredOn" || columnKey === "amount")
+              ? { key: columnKey, order } : { key: "occurredOn", order: "ascend" });
             setPage(1);
           }}
           scroll={{ x: 780 }}

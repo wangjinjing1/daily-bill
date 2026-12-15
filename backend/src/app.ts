@@ -12,8 +12,9 @@ import { reports } from "./reports.js";
 
 export const app = express();
 
-function billOrder(amountOrder: unknown): Order {
-  const fallback: Order = [["occurredOn", "DESC"], ["id", "DESC"]];
+function billOrder(amountOrder: unknown, dateOrder: unknown): Order {
+  const direction = dateOrder === "desc" ? "DESC" : "ASC";
+  const fallback: Order = [["occurredOn", direction], ["id", direction]];
   return amountOrder === "asc" || amountOrder === "desc"
     ? [["amount", amountOrder === "asc" ? "ASC" : "DESC"], ...fallback]
     : fallback;
@@ -329,7 +330,7 @@ app.get(
       BillEntry.findAndCountAll({
         where,
         include: [{ model: BillType, as: "billType" }],
-        order: billOrder(req.query.amountOrder),
+        order: billOrder(req.query.amountOrder, req.query.dateOrder),
         offset: (page - 1) * pageSize,
         limit: pageSize
       }),
@@ -447,7 +448,7 @@ app.get(
         occurredOn: { [Op.between]: [start, end] }
       },
       include: [{ model: BillType, as: "billType" }],
-      order: billOrder(req.query.amountOrder)
+      order: billOrder(req.query.amountOrder, req.query.dateOrder)
     });
 
     const buffer = await buildTransactionWorkbook(entries as Array<BillEntry & { billType?: BillType }>);
@@ -478,7 +479,8 @@ app.get(
       order: [["occurredOn", "ASC"], ["id", "ASC"]]
     });
 
-    const buffer = await buildSummaryWorkbook(entries as Array<BillEntry & { billType?: BillType }>, req.query.amountOrder);
+    const buffer = await buildSummaryWorkbook(entries as Array<BillEntry & { billType?: BillType }>,
+      req.query.amountOrder, req.query.dateOrder);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="summary-${start}-${end}.xlsx"`);
     res.send(Buffer.from(buffer));
