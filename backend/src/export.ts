@@ -58,7 +58,7 @@ export async function buildSummaryWorkbook(entries: Array<BillEntry & { billType
     return { date, values, total: formatAmount(values.reduce((sum, value) => sum + value, 0)) };
   });
   dailyRows.sort((a, b) => (amountOrder === "asc" ? a.total - b.total : amountOrder === "desc" ? b.total - a.total : 0)
-    || (dateOrder === "desc" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)));
+    || (dateOrder === "asc" ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)));
   dailyRows.forEach(({ date, values, total }) => sheet.addRow([date, ...values, total]));
 
   const columnTotals = typeNames.map((typeName) => formatAmount(typeTotals[typeName] ?? 0));

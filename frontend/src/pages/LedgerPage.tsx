@@ -129,7 +129,7 @@ export function LedgerPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sort, setSort] = useState<{ key: "occurredOn" | "amount"; order: "ascend" | "descend" }>({
-    key: "occurredOn", order: "ascend"
+    key: "occurredOn", order: "descend"
   });
   const direction = sort.order === "ascend" ? "asc" : "desc";
   const sortParams = sort.key === "amount" ? { amountOrder: direction } : { dateOrder: direction };
@@ -423,7 +423,7 @@ export function LedgerPage() {
             if (extra.action !== "sort" || Array.isArray(sorter)) return;
             const { columnKey, order } = sorter;
             setSort(order && (columnKey === "occurredOn" || columnKey === "amount")
-              ? { key: columnKey, order } : { key: "occurredOn", order: "ascend" });
+              ? { key: columnKey, order } : { key: "occurredOn", order: "descend" });
             setPage(1);
           }}
           scroll={{ x: 780 }}

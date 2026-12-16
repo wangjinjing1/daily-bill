@@ -13,7 +13,7 @@ import { reports } from "./reports.js";
 export const app = express();
 
 function billOrder(amountOrder: unknown, dateOrder: unknown): Order {
-  const direction = dateOrder === "desc" ? "DESC" : "ASC";
+  const direction = dateOrder === "asc" ? "ASC" : "DESC";
   const fallback: Order = [["occurredOn", direction], ["id", direction]];
   return amountOrder === "asc" || amountOrder === "desc"
     ? [["amount", amountOrder === "asc" ? "ASC" : "DESC"], ...fallback]
