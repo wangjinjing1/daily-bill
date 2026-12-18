@@ -24,7 +24,10 @@ export function signToken(user: User) {
       username: user.username,
       role: user.role
     } satisfies AuthPayload,
-    config.jwtSecret
+    config.jwtSecret,
+    {
+      expiresIn: config.jwtExpiresIn as jwt.SignOptions["expiresIn"]
+    }
   );
 }
 

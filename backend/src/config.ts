@@ -25,6 +25,7 @@ export const config = {
   dbUser: requireEnv("DB_USER", "daily_bill"),
   dbPassword: requireEnv("DB_PASSWORD", "daily_bill123"),
   jwtSecret: requireEnv("JWT_SECRET"),
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || "90d",
   superAdminUsername: requireEnv("SUPER_ADMIN_USERNAME", "admin"),
   superAdminPassword: requireEnv("SUPER_ADMIN_PASSWORD", "admin123456"),
   corsOrigin: requireEnv("CORS_ORIGIN", "http://localhost:15172")
