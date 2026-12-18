@@ -5,6 +5,9 @@ const config: CapacitorConfig = {
   appName: "Bill",
   webDir: "dist",
   bundledWebRuntime: false,
+  android: {
+    path: "../pack/android"
+  },
   server: {
     cleartext: true
   },

@@ -46,6 +46,7 @@
 
 ## 输出文件
 
+- Android 原生工程：`pack\android\`（`frontend\capacitor.config.ts` 通过 `android.path` 指向此目录）
 - 正式版 APK：`pack\output\daily-bill-v<版本号>-release.apk`
 - 调试版 APK：`pack\output\daily-bill-v<版本号>-debug.apk`
 - 首次打包正式版时会在 `pack\keystore\` 自动生成签名密钥，后续重新打包会复用同一密钥以便直接覆盖升级安装。

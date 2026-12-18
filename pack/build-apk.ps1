@@ -12,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $PackDir = $PSScriptRoot
 $RepoRoot = Split-Path -Parent $PackDir
 $FrontendDir = Join-Path $RepoRoot "frontend"
-$AndroidDir = Join-Path $FrontendDir "android"
+$AndroidDir = Join-Path $PackDir "android"
 $OutputDir = Join-Path $PackDir "output"
 $KeystoreDir = Join-Path $PackDir "keystore"
 
