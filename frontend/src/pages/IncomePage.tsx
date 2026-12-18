@@ -1,5 +1,5 @@
 import { DownloadOutlined, EditOutlined, PlusOutlined, SwapOutlined } from "@ant-design/icons";
-import { Button, Card, DatePicker, Form, Grid, Input, InputNumber, Modal, Select, Space, Statistic, Table, Typography, message } from "antd";
+import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Statistic, Table, Typography, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -15,7 +15,6 @@ type EditorMode = "income" | "opening" | "transfer";
 type Recipient = { id: number; username: string };
 
 export function IncomePage() {
-  const isMobile = !Grid.useBreakpoint().md;
   const [form] = Form.useForm<Editor>();
   const [filtersForm] = Form.useForm<Filters>();
   const [range, setRange] = useState<DateRange>(null);
@@ -134,19 +133,16 @@ export function IncomePage() {
           }}>导出流水</Button>
         </Space>
       </Form>
-      <Table<Entry> rowKey="key" dataSource={statement?.items} loading={loading} scroll={{ x: 700 }}
+      <Table<Entry> rowKey="key" dataSource={statement?.items} loading={loading} scroll={{ x: 780 }}
         columns={[
           { title: "日期", dataIndex: "date", width: 110 },
-          { title: "类别", dataIndex: "label", width: 165, render: (label, entry) => (
-            <Space direction={isMobile ? "vertical" : "horizontal"} wrap size={4}>
-              <span>{label}</span>
-              {entry.incomeId != null && <Button type="link" icon={<EditOutlined />} style={{ paddingInline: 0 }}
-                aria-label={`编辑收入：${entry.date} ${label}`} onClick={() => open("income", entry)}>编辑</Button>}
-            </Space>
-          ) },
+          { title: "类别", dataIndex: "label", width: 165 },
           { title: "备注", dataIndex: "note" },
           { title: "变动金额", dataIndex: "amount", align: "right", width: 125, render: value => yuan(value) },
-          { title: "变动后余额", dataIndex: "balance", align: "right", width: 135, render: value => yuan(value) }
+          { title: "变动后余额", dataIndex: "balance", align: "right", width: 135, render: value => yuan(value) },
+          { title: "操作", key: "actions", fixed: "right", width: 96, align: "center", render: (_, entry) =>
+            entry.incomeId != null ? <Button type="link" icon={<EditOutlined />} style={{ paddingInline: 0 }}
+              aria-label={`编辑收入：${entry.date} ${entry.label}`} onClick={() => open("income", entry)}>编辑</Button> : null }
         ]} />
     </Card>
     <Modal title={editor === "transfer" ? "转给其他用户" : editor === "opening" ? "设置期初余额" : editingIncome ? "编辑收入" : "新增收入"}
