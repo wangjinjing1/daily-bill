@@ -1,5 +1,5 @@
-import { DownloadOutlined, PlusOutlined, SwapOutlined } from "@ant-design/icons";
-import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Statistic, Table, Typography, message } from "antd";
+import { DownloadOutlined, EditOutlined, PlusOutlined, SwapOutlined } from "@ant-design/icons";
+import { Button, Card, DatePicker, Form, Grid, Input, InputNumber, Modal, Select, Space, Statistic, Table, Typography, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -7,7 +7,7 @@ import { api } from "../api";
 import { FinanceDates } from "../components/FinanceDates";
 import { dateParams, exportFinance, financeError, formatDay, yuan, type DateRange, type DirectoryItem } from "../finance";
 
-type Entry = { key: string; date: string; label: string; note: string; amount: string; balance: string };
+type Entry = { key: string; date: string; label: string; note: string; amount: string; balance: string; incomeId?: number; typeId?: number };
 type Statement = { items: Entry[]; balance: string; hasOpening: boolean; firstDate?: string };
 type Filters = { scope?: string; min?: number; max?: number; start?: string; end?: string };
 type Editor = { occurredOn: Dayjs; amount: number; typeId?: number; recipientId?: number; note?: string };
@@ -15,6 +15,7 @@ type EditorMode = "income" | "opening" | "transfer";
 type Recipient = { id: number; username: string };
 
 export function IncomePage() {
+  const isMobile = !Grid.useBreakpoint().md;
   const [form] = Form.useForm<Editor>();
   const [filtersForm] = Form.useForm<Filters>();
   const [range, setRange] = useState<DateRange>(null);
@@ -22,6 +23,7 @@ export function IncomePage() {
   const [statement, setStatement] = useState<Statement>();
   const [types, setTypes] = useState<DirectoryItem[]>([]);
   const [editor, setEditor] = useState<EditorMode>();
+  const [editingIncome, setEditingIncome] = useState<Entry>();
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [loadingRecipients, setLoadingRecipients] = useState(false);
   const transferRequestId = useRef("");
@@ -67,10 +69,13 @@ export function IncomePage() {
     return () => controller.abort();
   }, [editor]);
 
-  function open(mode: EditorMode) {
+  function open(mode: EditorMode, entry?: Entry) {
     const first = statement?.firstDate;
+    setEditingIncome(entry);
     form.resetFields();
-    form.setFieldsValue({
+    form.setFieldsValue(entry ? {
+      occurredOn: dayjs(entry.date), typeId: entry.typeId, amount: Number(entry.amount), note: entry.note
+    } : {
       occurredOn: mode === "opening" && first ? dayjs(first) : dayjs(),
       typeId: types.find(type => type.enabled && type.isDefault)?.id
     });
@@ -132,13 +137,19 @@ export function IncomePage() {
       <Table<Entry> rowKey="key" dataSource={statement?.items} loading={loading} scroll={{ x: 700 }}
         columns={[
           { title: "日期", dataIndex: "date", width: 110 },
-          { title: "类别", dataIndex: "label", width: 135 },
+          { title: "类别", dataIndex: "label", width: 165, render: (label, entry) => (
+            <Space direction={isMobile ? "vertical" : "horizontal"} wrap size={4}>
+              <span>{label}</span>
+              {entry.incomeId != null && <Button type="link" icon={<EditOutlined />} style={{ paddingInline: 0 }}
+                aria-label={`编辑收入：${entry.date} ${label}`} onClick={() => open("income", entry)}>编辑</Button>}
+            </Space>
+          ) },
           { title: "备注", dataIndex: "note" },
           { title: "变动金额", dataIndex: "amount", align: "right", width: 125, render: value => yuan(value) },
           { title: "变动后余额", dataIndex: "balance", align: "right", width: 135, render: value => yuan(value) }
         ]} />
     </Card>
-    <Modal title={editor === "transfer" ? "转给其他用户" : editor === "opening" ? "设置期初余额" : "新增收入"}
+    <Modal title={editor === "transfer" ? "转给其他用户" : editor === "opening" ? "设置期初余额" : editingIncome ? "编辑收入" : "新增收入"}
       open={Boolean(editor)} confirmLoading={saving} okText={editor === "transfer" ? "确认转账" : undefined}
       onCancel={() => { if (!saving) setEditor(undefined); }} onOk={form.submit}>
       <Form form={form} layout="vertical" onFinish={async values => {
@@ -150,9 +161,12 @@ export function IncomePage() {
             const { recipientId, amount, note } = values;
             await api.post("/finance/cash/transfers", { recipientId, amount, note, requestId: transferRequestId.current });
           } else {
-            await api.post(editor === "opening" ? "/finance/cash/opening" : "/finance/income", {
-              ...values, occurredOn: formatDay(values.occurredOn)
-            });
+            const payload = { ...values, occurredOn: formatDay(values.occurredOn) };
+            if (editor === "income" && editingIncome?.incomeId != null) {
+              await api.put(`/finance/income/${editingIncome.incomeId}`, payload);
+            } else {
+              await api.post(editor === "opening" ? "/finance/cash/opening" : "/finance/income", payload);
+            }
           }
           setEditor(undefined);
           setFilters({ ...filters });
@@ -169,7 +183,8 @@ export function IncomePage() {
           </Form.Item>
         </> : <Form.Item label="日期" name="occurredOn" rules={[{ required: true }]}><DatePicker placeholder="请选择日期" /></Form.Item>}
         {editor === "income" && <Form.Item label="收入类型" name="typeId" rules={[{ required: true }]}>
-          <Select placeholder="请选择收入类型" options={types.filter(type => type.enabled).map(type => ({ value: type.id, label: type.name }))} />
+          <Select placeholder="请选择收入类型" options={types.filter(type => type.enabled || type.id === editingIncome?.typeId)
+            .map(type => ({ value: type.id, label: type.enabled ? type.name : `${type.name}（已停用）` }))} />
         </Form.Item>}
         <Form.Item label="金额（元）" name="amount" rules={[{ required: true }]}>
           <InputNumber min={editor === "opening" ? 0 : 0.01} precision={2} />
