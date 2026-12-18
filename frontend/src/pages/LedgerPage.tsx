@@ -21,6 +21,7 @@ import dayjs, { Dayjs } from "dayjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { extractBlobErrorMessage, saveExportedBlob } from "../download";
 import { BillEntry, BillType, User } from "../types";
 
 type LedgerResponse = {
@@ -302,7 +303,7 @@ export function LedgerPage() {
   const exportFile = async (type: "transactions" | "summary") => {
     try {
       const [start, end] = range;
-      const response = await api.get(`/bills/export/${type}`, {
+      const response = await api.get<Blob>(`/bills/export/${type}`, {
         params: {
           startDate: start.format("YYYY-MM-DD"),
           endDate: end.format("YYYY-MM-DD"),
@@ -310,14 +311,13 @@ export function LedgerPage() {
         },
         responseType: "blob"
       });
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${type}-${start.format("YYYYMMDD")}-${end.format("YYYYMMDD")}.xlsx`;
-      link.click();
-      window.URL.revokeObjectURL(url);
+      const filename = `${type}-${start.format("YYYYMMDD")}-${end.format("YYYYMMDD")}.xlsx`;
+      const result = await saveExportedBlob(new Blob([response.data]), filename);
+      if (result.nativeSaved) {
+        message.success(`已保存到系统下载文件夹：${result.filename}`);
+      }
     } catch (error: unknown) {
-      message.error(getErrorMessage(error));
+      message.error(await extractBlobErrorMessage(error, "导出失败"));
     }
   };
 

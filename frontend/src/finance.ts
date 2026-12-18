@@ -1,6 +1,7 @@
 import axios from "axios";
 import dayjs, { Dayjs } from "dayjs";
 import { api } from "./api";
+import { extractBlobErrorMessage, saveExportedBlob } from "./download";
 import type { BillType } from "./types";
 
 export type DirectoryItem = BillType & { isDefault: boolean };
@@ -20,17 +21,7 @@ export async function exportFinance(kind: string, name: string, params: object) 
   try {
     ({ data } = await api.get<Blob>(`/finance/exports/${kind}`, { params, responseType: "blob" }));
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
-      const payload = await error.response.data.text();
-      const parsed = (() => { try { return JSON.parse(payload); } catch { return null; } })();
-      throw new Error(typeof parsed?.message === "string" ? parsed.message : "导出失败");
-    }
-    throw error;
+    throw new Error(await extractBlobErrorMessage(error, "导出失败"));
   }
-  const url = URL.createObjectURL(data);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${name}-${dayjs().format("YYYY-MM-DD")}.xlsx`;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveExportedBlob(data, `${name}-${dayjs().format("YYYY-MM-DD")}.xlsx`);
 }

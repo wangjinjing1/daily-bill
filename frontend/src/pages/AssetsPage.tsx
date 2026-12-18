@@ -209,7 +209,10 @@ export function AssetsPage() {
           try {
             const filters = selectedFilters();
             setQuery(filters);
-            await exportFinance(kind, kinds[kind], { ...filters, sortBy: sort?.key, sortDirection });
+            const result = await exportFinance(kind, kinds[kind], { ...filters, sortBy: sort?.key, sortDirection });
+            if (result.nativeSaved) {
+              message.success(`已保存到系统下载文件夹：${result.filename}`);
+            }
           } catch (error) { message.error(financeError(error)); }
         }}>导出{kinds[kind]}</Button>
       </Space>

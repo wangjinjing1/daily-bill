@@ -121,7 +121,10 @@ export function IncomePage() {
             try {
               const params = readFilters();
               setFilters(params);
-              await exportFinance("cash", params.scope === "transfer" ? "内部划转流水" : params.scope ? "收入流水" : "活期流水", params);
+              const result = await exportFinance("cash", params.scope === "transfer" ? "内部划转流水" : params.scope ? "收入流水" : "活期流水", params);
+              if (result.nativeSaved) {
+                message.success(`已保存到系统下载文件夹：${result.filename}`);
+              }
             } catch (error) { message.error(financeError(error)); }
           }}>导出流水</Button>
         </Space>
