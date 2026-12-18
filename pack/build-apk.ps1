@@ -4,6 +4,9 @@ param(
   [string]$BuildType = "release",
   [string]$AndroidSdkDir = "D:\Job Tools\Android Studio\Sdk",
   [string]$JavaHome = "",
+  [string]$VersionName = "",
+  [int]$VersionCode = 0,
+  [switch]$NonInteractive,
   [switch]$Clean
 )
 
@@ -109,6 +112,22 @@ function Ensure-ReleaseKeystore([string]$Dir, [string]$KeytoolExe) {
   }
 }
 
+function Get-NextPatchVersion([string]$CurrentVersion) {
+  $trimmed = if ($CurrentVersion) { $CurrentVersion.Trim() } else { "" }
+  if (-not $trimmed) {
+    return "1.0.0"
+  }
+
+  $parts = $trimmed.Split(".")
+  $lastIndex = $parts.Length - 1
+  if ($parts[$lastIndex] -match '^\d+$') {
+    $parts[$lastIndex] = ([int]$parts[$lastIndex] + 1).ToString()
+    return ($parts -join ".")
+  }
+
+  return "$trimmed.1"
+}
+
 Assert-PathExists $FrontendDir "Frontend directory"
 Assert-PathExists $AndroidDir "Android directory"
 Assert-PathExists $AndroidSdkDir "Android SDK directory"
@@ -124,19 +143,50 @@ $localPropsPath = Join-Path $AndroidDir "local.properties"
 [System.IO.File]::WriteAllText($localPropsPath, "sdk.dir=$escapedSdk`r`n", (New-Object System.Text.UTF8Encoding($false)))
 
 $buildGradlePath = Join-Path $AndroidDir "app\build.gradle"
-$versionName = "1.0.0"
-if (Test-Path $buildGradlePath) {
-  $gradleText = Get-Content $buildGradlePath -Raw
-  if ($gradleText -match 'versionName\s+"([^"]+)"') {
-    $versionName = $matches[1]
+Assert-PathExists $buildGradlePath "Android app build.gradle"
+
+$gradleText = Get-Content $buildGradlePath -Raw
+$currentVersionName = "1.0.0"
+$currentVersionCode = 1
+if ($gradleText -match 'versionName\s+"([^"]+)"') {
+  $currentVersionName = $matches[1]
+}
+if ($gradleText -match 'versionCode\s+(\d+)') {
+  $currentVersionCode = [int]$matches[1]
+}
+
+$suggestedVersionName = Get-NextPatchVersion $currentVersionName
+if ($VersionName.Trim() -ne "") {
+  $versionName = $VersionName.Trim()
+} elseif ($NonInteractive) {
+  $versionName = $suggestedVersionName
+} else {
+  Write-Host "Current version : $currentVersionName (versionCode $currentVersionCode)"
+  $inputVersion = Read-Host "Enter version name (press Enter for $suggestedVersionName)"
+  $versionName = if ([string]::IsNullOrWhiteSpace($inputVersion)) {
+    $suggestedVersionName
+  } else {
+    $inputVersion.Trim()
   }
+}
+
+if ($versionName -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$') {
+  throw "Invalid version name: '$versionName'. Use letters, digits, '.', '-', or '_'."
+}
+
+$versionCode = if ($VersionCode -gt 0) { $VersionCode } else { $currentVersionCode + 1 }
+
+$updatedGradle = [regex]::Replace($gradleText, '(?m)^(\s*versionCode\s+)\d+', "`${1}$versionCode")
+$updatedGradle = [regex]::Replace($updatedGradle, '(?m)^(\s*versionName\s+)"[^"]+"', "`${1}`"$versionName`"")
+if ($updatedGradle -ne $gradleText) {
+  [System.IO.File]::WriteAllText($buildGradlePath, $updatedGradle, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 Write-Host "=================================================="
 Write-Host "Daily Bill Android APK Packager"
 Write-Host "API Base URL : $ApiBaseUrl"
 Write-Host "Build Type   : $BuildType"
-Write-Host "Version      : $versionName"
+Write-Host "Version      : $versionName (versionCode $versionCode)"
 Write-Host "Android SDK  : $AndroidSdkDir"
 Write-Host "JAVA_HOME    : $resolvedJavaHome"
 Write-Host "Output Dir   : $OutputDir"

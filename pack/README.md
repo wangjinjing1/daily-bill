@@ -16,6 +16,8 @@
 
 - `pack\build-apk.bat`
 
+运行后会提示输入版本号（如 `1.0.7`）；直接回车则自动把当前版本最后一位小版本号 `+1`（例如 `1.0.6` -> `1.0.7`），并自动同步递增 `versionCode` 以便直接覆盖升级安装。
+
 或在 PowerShell 中运行：
 
 ```powershell
@@ -33,13 +35,16 @@
 ### 3. 自定义参数
 
 ```powershell
-.\pack\build-apk.ps1 -ApiBaseUrl "https://daily-bill-backend.luisa.top:16814/api" -BuildType release -AndroidSdkDir "D:\Job Tools\Android Studio\Sdk"
+.\pack\build-apk.ps1 -ApiBaseUrl "https://daily-bill-backend.luisa.top:16814/api" -BuildType release -VersionName "1.0.7" -AndroidSdkDir "D:\Job Tools\Android Studio\Sdk"
 ```
 
 可选参数：
 
 - `-ApiBaseUrl`：后端接口地址
 - `-BuildType`：`release`（默认）或 `debug`
+- `-VersionName`：指定版本号；未传入且未加 `-NonInteractive` 时会交互提示输入，直接回车自动递增最后一位
+- `-VersionCode`：指定 Android `versionCode`（默认在当前值基础上 `+1`）
+- `-NonInteractive`：跳过输入提示，直接按最后一位自动 `+1`
 - `-AndroidSdkDir`：Android SDK 目录
 - `-JavaHome`：指定 JDK 17/21 路径（默认自动使用 `JAVA_HOME` 或 `D:\Job Tools\jdk-21.0.10`）
 - `-Clean`：打包前执行一次 Gradle `clean`
