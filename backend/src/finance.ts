@@ -122,7 +122,7 @@ finance.delete("/directory/:kind/:id", route(async (req, res, userId) => {
   res.sendStatus(204);
 }));
 
-type CashRow = { key: string; date: string; label: string; note: string; amount: number; time: number; typeId?: number; transfer?: boolean };
+type CashRow = { key: string; date: string; label: string; note: string; amount: number; time: number; incomeId?: number; typeId?: number; transfer?: boolean };
 const cashLabels = { OPENING: "期初活期余额", DEPOSIT: "转入储蓄", PAYOUT: "存款本息到账", RENEW_INTEREST: "转存利息到账" };
 
 async function cashRows(userId: number, transaction: Transaction) {
@@ -138,7 +138,7 @@ async function cashRows(userId: number, transaction: Transaction) {
   const billNames = new Map(billTypes.map(type => [type.id, type.name]));
   const rows: CashRow[] = [
     ...incomes.map(row => ({ key: `i${row.id}`, date: row.occurredOn, label: `收入 · ${incomeNames.get(row.typeId) ?? "其他"}`,
-      typeId: row.typeId, note: row.note, amount: cents(row.amount), time: (row.get("createdAt") as Date).getTime() })),
+      incomeId: row.id, typeId: row.typeId, note: row.note, amount: cents(row.amount), time: (row.get("createdAt") as Date).getTime() })),
     ...bills.map(row => ({ key: `b${row.id}`, date: row.occurredOn, label: `支出 · ${billNames.get(row.billTypeId) ?? "其他"}`,
       note: row.note ?? "", amount: -cents(row.amount), time: (row.get("createdAt") as Date).getTime() })),
     ...movements.map(row => ({ key: `m${row.id}`, date: row.occurredOn, label: cashLabels[row.kind], note: row.note,
@@ -214,17 +214,39 @@ finance.post("/cash/transfers", route(async (req, res, userId) => {
   res.sendStatus(204);
 }));
 
+function incomeFields(body: Request["body"]) {
+  const typeId = Number(body?.typeId);
+  if (!Number.isSafeInteger(typeId) || typeId <= 0) throw new Error("请选择收入类型");
+  return { typeId, occurredOn: postedDate(body?.occurredOn),
+    amount: numberText(body?.amount, 2, true), note: label(body?.note, 255, false) };
+}
+
+async function requireEnabledIncomeType(userId: number, typeId: number, transaction: Transaction) {
+  const type = await Directory.findOne({ where: { id: typeId, userId, enabled: true, kind: "income-type" }, transaction });
+  if (!type) throw new Error("收入类型不存在或已停用");
+}
+
 finance.post("/income", route(async (req, res, userId) => {
-  const occurredOn = postedDate(req.body?.occurredOn);
-  const amount = numberText(req.body?.amount, 2, true);
-  const note = label(req.body?.note, 255, false);
-  const typeId = Number(req.body?.typeId);
+  const fields = incomeFields(req.body);
   const row = await withFinanceLock(userId, async transaction => {
-    const type = await Directory.findOne({ where: { id: typeId, userId, enabled: true, kind: "income-type" }, transaction });
-    if (!type) throw new Error("收入类型不存在或已停用");
-    return Income.create({ userId, occurredOn, amount, typeId, note }, { transaction });
+    await requireEnabledIncomeType(userId, fields.typeId, transaction);
+    return Income.create({ userId, ...fields }, { transaction });
   });
   res.status(201).json(row);
+}));
+
+finance.put("/income/:id", route(async (req, res, userId) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("收入编号不正确");
+  const fields = incomeFields(req.body);
+  const row = await withFinanceLock(userId, async transaction => {
+    const entry = await Income.findOne({ where: { id, userId }, transaction });
+    if (!entry) return null;
+    if (entry.typeId !== fields.typeId) await requireEnabledIncomeType(userId, fields.typeId, transaction);
+    return entry.update(fields, { transaction });
+  });
+  if (!row) return res.status(404).json({ message: "收入记录不存在" });
+  res.json(row);
 }));
 
 finance.post("/cash/opening", route(async (req, res, userId) => {
