@@ -8,9 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "cap:sync": "npx cap sync android",
-    "cap:open": "npx cap open android",
-    "apk:debug": "powershell -ExecutionPolicy Bypass -File ./scripts/build-android.ps1 -BuildType debug",
-    "apk:release": "powershell -ExecutionPolicy Bypass -File ./scripts/build-android.ps1 -BuildType release"
+    "cap:open": "npx cap open android"
   },
   "dependencies": {
     "@capacitor/core": "^7.2.0",
