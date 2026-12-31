@@ -295,7 +295,10 @@ async function depositList(userId: number, query: Request["query"]) {
     ...row.toJSON(), bank: bankNames.get(row.bankId), estimatedInterest: estimatedInterest(row),
     due: row.status === "ACTIVE" && row.end <= today()
   }));
-  return sortAssets(items, query, {
+  const splitParents = new Set((await Deposit.findAll({
+    attributes: ["previousId"], where: { userId, status: "WITHDRAWN", previousId: { [Op.in]: items.map(row => row.id) } }
+  })).map(row => row.previousId));
+  return sortAssets(items.map(row => ({ ...row, hasWithdrawalHistory: splitParents.has(row.id) })), query, {
     principal: row => Number(row.principal), term: row => row.end,
     rate: row => Number(row.rate), interest: row => Number(row.actual ?? row.estimatedInterest)
   });
@@ -329,6 +332,44 @@ function createDeposit(fromCash: boolean) {
 
 finance.post("/deposits", createDeposit(true));
 finance.post("/deposits/existing", createDeposit(false));
+
+finance.put("/deposits/:id", route(async (req, res, userId) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("存款编号不正确");
+  const name = label(req.body?.name, 100);
+  const bankId = Number(req.body?.bankId);
+  const principal = numberText(req.body?.principal, 2, true);
+  const dates = term(req.body);
+  const row = await withFinanceLock(userId, async transaction => {
+    const entry = await Deposit.findOne({ where: { id, userId }, transaction });
+    if (!entry || entry.status !== "ACTIVE") throw new Error("只能编辑未结清的存款");
+    const principalChanged = cents(principal) !== cents(entry.principal);
+    const startChanged = dates.start !== entry.start;
+    const termsChanged = principalChanged || startChanged || dates.end !== entry.end || Number(dates.rate) !== Number(entry.rate);
+    if (entry.previousId !== null && (principalChanged || startChanged)) {
+      throw new Error("转存记录的本金和起息日不能修改");
+    }
+    if (termsChanged && await Deposit.count({ where: { userId, previousId: id, status: "WITHDRAWN" }, transaction })) {
+      throw new Error("已有部分支取记录，不能修改本金、日期或利率");
+    }
+    const bank = await Directory.findOne({
+      where: { id: bankId, userId, kind: "bank", ...(bankId === entry.bankId ? {} : { enabled: true }) }, transaction
+    });
+    if (!bank) throw new Error("银行不存在或已停用");
+    const movement = await CashMovement.findOne({ where: { userId, depositId: id, kind: "DEPOSIT" }, transaction });
+    if (movement) {
+      const debit = principalChanged ? cents(principal) : -cents(movement.amount);
+      const increase = debit + cents(movement.amount);
+      if (increase > 0) {
+        const rows = await cashRows(userId, transaction);
+        if (rows.reduce((sum, item) => sum + item.amount, 0) < increase) throw new Error("活期余额不足");
+      }
+      await movement.update({ occurredOn: dates.start, amount: money(-debit), note: `${bank.name} · ${name}` }, { transaction });
+    }
+    return entry.update({ name, bankId, principal, ...dates }, { transaction });
+  });
+  res.json(row);
+}));
 
 finance.post("/deposits/:id/:action", route(async (req, res, userId) => {
   const action = req.params.action;
