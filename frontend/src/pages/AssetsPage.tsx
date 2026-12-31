@@ -1,4 +1,4 @@
-import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
+import { DownloadOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Statistic, Table, Tabs, Tag, Typography, message } from "antd";
 import type { Key } from "react";
 import dayjs, { type Dayjs } from "dayjs";
@@ -10,11 +10,12 @@ import { dateParams, exportFinance, financeError, formatDay, todayRange, yuan, t
 
 type Kind = "deposit" | "fund" | "stock";
 type Deposit = {
-  id: number; bank?: string; name: string; principal: string; start: string; end: string; rate: string;
+  id: number; bankId: number; bank?: string; name: string; principal: string; start: string; end: string; rate: string;
+  previousId: number | null; hasWithdrawalHistory: boolean;
   estimatedInterest: string; closedOn?: string; actual?: string; due: boolean; status: keyof typeof statuses;
 };
 type Holding = { id: number; name: string; code: string; quantity: string; cost: string; price: string; pricedOn: string; value: string; profit: string };
-type Mode = "new" | "existing" | "withdraw" | "settle" | "renew" | "holding";
+type Mode = "new" | "existing" | "editDeposit" | "withdraw" | "settle" | "renew" | "holding";
 type Fields = {
   name?: string; bankId?: number; principal?: number; start?: Dayjs; end?: Dayjs; rate?: number; actual?: number;
   withdrawalPrincipal?: number;
@@ -130,6 +131,9 @@ export function AssetsPage() {
     if (next === "holding") {
       form.setFieldsValue(position ? { ...position, quantity: Number(position.quantity), cost: Number(position.cost),
         price: Number(position.price), pricedOn: dayjs(position.pricedOn) } : { pricedOn: dayjs() });
+    } else if (next === "editDeposit" && row) {
+      form.setFieldsValue({ name: row.name, bankId: row.bankId, principal: Number(row.principal),
+        start: dayjs(row.start), end: dayjs(row.end), rate: Number(row.rate) });
     } else if (next === "new") form.setFieldsValue({ start: dayjs() });
     else if (next === "renew") form.setFieldsValue({ start: dayjs(), includeInterest: "all" });
     else form.setFieldsValue({
@@ -153,6 +157,7 @@ export function AssetsPage() {
         closedOn: formatDay(values.closedOn), pricedOn: formatDay(values.pricedOn) };
       if (mode === "new") await api.post("/finance/deposits", body);
       else if (mode === "existing") await api.post("/finance/deposits/existing", body);
+      else if (mode === "editDeposit" && deposit) await api.put(`/finance/deposits/${deposit.id}`, body);
       else if (mode === "holding") {
         const url = `/finance/holdings/${kind}`;
         if (holding) await api.put(`${url}/${holding.id}`, body);
@@ -171,10 +176,12 @@ export function AssetsPage() {
   }
 
   const required = [{ required: true }];
-  const title = mode === "existing" ? "补录已有存款" : mode === "new" ? "从活期转入储蓄" : mode === "renew" ? "到期转存" :
+  const title = mode === "editDeposit" ? "编辑定期存款" : mode === "existing" ? "补录已有存款" : mode === "new" ? "从活期转入储蓄" : mode === "renew" ? "到期转存" :
     mode === "withdraw" ? "提前支取" : mode === "settle" ? "到期结清" : holding ? "编辑持仓" : "新增持仓";
-  const enteringDeposit = mode === "new" || mode === "existing";
+  const enteringDeposit = mode === "new" || mode === "existing" || mode === "editDeposit";
   const showTerm = enteringDeposit || mode === "renew";
+  const termsLocked = mode === "editDeposit" && Boolean(deposit?.hasWithdrawalHistory);
+  const principalLocked = termsLocked || (mode === "editDeposit" && deposit?.previousId != null);
 
   return <Card className="page-card finance-page">
     <div className="page-head">
@@ -229,6 +236,7 @@ export function AssetsPage() {
           render: (_, row) => <>{yuan(row.estimatedInterest)}<br />{row.actual == null ? "—" : yuan(row.actual)}</> },
         { title: "状态", render: (_, row) => <Tag color={row.due ? "gold" : undefined}>{row.due ? "到期待处理" : statuses[row.status]}</Tag> },
         { title: "操作", render: (_, row) => row.status === "ACTIVE" && <Space wrap>
+          <Button size="small" icon={<EditOutlined />} onClick={() => open("editDeposit", row)}>编辑</Button>
           {row.due && <><Button size="small" onClick={() => open("settle", row)}>结清</Button><Button size="small" onClick={() => open("renew", row)}>转存</Button></>}
           <Button size="small" onClick={() => open("withdraw", row)}>提前支取</Button>
         </Space> }
@@ -240,19 +248,23 @@ export function AssetsPage() {
         { title: "市值", key: "value", dataIndex: "value", ...sortProps("value"), render: yuan },
         { title: "浮动盈亏", key: "profit", dataIndex: "profit", ...sortProps("profit"), render: yuan },
         { title: "估值日期", dataIndex: "pricedOn" },
-        { title: "操作", render: (_, row) => <Button size="small" onClick={() => open("holding", undefined, row)}>编辑 / 更新价格</Button> }
+        { title: "操作", render: (_, row) => <Button size="small" icon={<EditOutlined />} onClick={() => open("holding", undefined, row)}>编辑</Button> }
       ]} />}
     <Modal title={title} open={Boolean(mode)} onOk={form.submit} confirmLoading={saving}
       onCancel={() => { if (!saving) setMode(undefined); }}>
       <Form form={form} layout="vertical" onFinish={save}>
         {enteringDeposit && <>
-          {mode === "new" ? <Typography.Paragraph>可用活期余额 {balance === undefined ? "—" : yuan(balance)}</Typography.Paragraph> :
-            <Typography.Paragraph type="secondary">登记已存入银行的定期存款，本次补录不扣减活期余额。</Typography.Paragraph>}
-          <Form.Item label={mode === "existing" ? "原本金（元）" : "转入金额（元）"} name="principal" rules={required}>
-            <InputNumber min={0.01} precision={2} />
+          {mode === "new" && <Typography.Paragraph>可用活期余额 {balance === undefined ? "—" : yuan(balance)}</Typography.Paragraph>}
+          {mode === "existing" && <Typography.Paragraph type="secondary">登记已存入银行的定期存款，本次补录不扣减活期余额。</Typography.Paragraph>}
+          {principalLocked && <Typography.Paragraph type="secondary">{termsLocked
+            ? "已有部分支取记录，可修改银行和名称。"
+            : "本金和起息日沿用转存记录。"}</Typography.Paragraph>}
+          <Form.Item label={mode === "new" ? "转入金额（元）" : "本金（元）"} name="principal" rules={required}>
+            <InputNumber min={0.01} precision={2} disabled={principalLocked} />
           </Form.Item>
           <Form.Item label="银行" name="bankId" rules={required}><Select placeholder="请选择银行"
-            options={banks.filter(bank => bank.enabled).map(bank => ({ label: bank.name, value: bank.id }))} /></Form.Item>
+            options={banks.filter(bank => bank.enabled || (mode === "editDeposit" && bank.id === deposit?.bankId))
+              .map(bank => ({ label: bank.name, value: bank.id }))} /></Form.Item>
           {!banks.some(bank => bank.enabled) && <Typography.Paragraph><Link to="/settings?tab=banks">添加银行</Link></Typography.Paragraph>}
           <Form.Item label="存款名称" name="name" rules={required}><Input maxLength={100} /></Form.Item>
           {mode === "new" && balance !== undefined && principal != null && <Typography.Paragraph>
@@ -260,7 +272,7 @@ export function AssetsPage() {
               <>转入后余额 {yuan(Number(balance) - principal)}</>}
           </Typography.Paragraph>}
         </>}
-        {deposit && mode !== "holding" && mode !== "new" &&
+        {deposit && !enteringDeposit && mode !== "holding" &&
           <Typography.Paragraph>{deposit.bank} · {deposit.name} · 剩余本金 {yuan(deposit.principal)}</Typography.Paragraph>}
         {mode === "withdraw" && deposit &&
           <Form.Item label="支取本金（元）" name="withdrawalPrincipal" rules={[
@@ -287,8 +299,8 @@ export function AssetsPage() {
         {(mode === "withdraw" || mode === "settle") &&
           <Form.Item label="到账日期" name="closedOn" rules={required}><DatePicker placeholder="请选择日期" /></Form.Item>}
         {showTerm && <>
-          <Form.Item label="起息日" name="start" rules={required}><DatePicker placeholder="请选择起息日" /></Form.Item>
-          <Form.Item label="快捷期限">
+          <Form.Item label="起息日" name="start" rules={required}><DatePicker placeholder="请选择起息日" disabled={principalLocked} /></Form.Item>
+          {!termsLocked && <Form.Item label="快捷期限">
             <Space wrap>
               {termPresets.map(({ label, months }) => (
                 <Button key={months} disabled={!start?.isValid()} onClick={() => {
@@ -297,7 +309,7 @@ export function AssetsPage() {
                 }}>{label}</Button>
               ))}
             </Space>
-          </Form.Item>
+          </Form.Item>}
           <Form.Item label="到期日" name="end" dependencies={["start"]} rules={[
             ...required,
             ({ getFieldValue }) => ({
@@ -307,8 +319,8 @@ export function AssetsPage() {
                   ? Promise.reject(new Error("到期日须晚于起息日")) : Promise.resolve();
               }
             })
-          ]}><DatePicker placeholder="请选择到期日" /></Form.Item>
-          <Form.Item label="年利率（%）" name="rate" rules={required}><InputNumber min={0} max={100} precision={4} /></Form.Item>
+          ]}><DatePicker placeholder="请选择到期日" disabled={termsLocked} /></Form.Item>
+          <Form.Item label="年利率（%）" name="rate" rules={required}><InputNumber min={0} max={100} precision={4} disabled={termsLocked} /></Form.Item>
           <Typography.Paragraph>预计到期利息 {estimated === undefined ? "待试算" : yuan(estimated)}</Typography.Paragraph>
           {estimated !== undefined && <Typography.Paragraph>预计本息 {yuan(Number(principal) + estimated)}</Typography.Paragraph>}
         </>}
